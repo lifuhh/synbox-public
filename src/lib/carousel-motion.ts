@@ -11,7 +11,7 @@ const FLICK = 0.0006
 // A drag this far (in slides) commits to the next slide even when released slowly
 const COMMIT_DRAG = 0.1
 const GLIDE_MIN_MS = 360
-const GLIDE_MAX_MS = 1000
+const GLIDE_MAX_MS = 720
 // Buttons, keys and releases slower than SLOW_PX_PER_MS take this long; the row moving on by itself, longer
 export const STEP_MS = 520
 export const ADVANCE_MS = 650
