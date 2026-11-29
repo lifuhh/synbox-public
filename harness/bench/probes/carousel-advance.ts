@@ -1,8 +1,15 @@
-// Home's Recommendations row moving on by itself, every frame. One advance must be one motion: it starts, moves one
+// Home's Recommendations row moving, every frame: on by itself, and by a trackpad's swipe. One advance must be one motion: it starts, moves one
 // slide in one direction and stops centred, with no pause and no second move after it. In November 2026 the advance
 // used the browser's smooth scroll, which WebKit stopped about 48px short; the rest came as a second motion (a snap,
 // then a corrective scroll). The audit before this one read only where the row came to rest, so it passed every
 // split advance (2026-11-28-fix-carousel-one-motion).
+//
+// And focus moves with the row: on every frame each slide's brightness and size are what its distance from the
+// centre calls for (full at the centre, side values a slide or more away, linear between). Until 2026-11-29 they
+// flipped half way on their own 150ms timer, up to 0.42 of brightness behind the row.
+//
+// The swipe is made of synthetic wheel events (fingers speeding up, then falling momentum): how the row reads
+// them, not how a browser scrolls.
 //
 // In the installed app's view (WebKit) it records advances after the page loads, then leaves Home and comes back
 // (the row remounts) and records more: the owner's report was "past first load".
@@ -24,6 +31,9 @@ const ADVANCES_PER_VISIT = 3
 const SPLIT_FRAMES = 3
 // Movement below this between two frames is no movement
 const MOVE_PX = 0.25
+// A slide's brightness (0.4 to 1) or size (0.8 to 1) this far from what its place calls for is out of step with the
+// row: the row is read in whole pixels, which is under 0.002 of either
+const FOCUS_OFF = 0.02
 // A slide's centre this far from the row's is off centre to the eye
 const OFF_PX = 1
 
@@ -32,6 +42,8 @@ interface Frame {
   x: number
   /** Nearest slide's centre minus the row's, in layout pixels */
   off: number
+  /** How far any slide near the centre is, in brightness or size, from what its place calls for */
+  focusOff: number
 }
 
 interface Advance {
@@ -41,6 +53,9 @@ interface Advance {
   travelPx: number
   pitchPx: number
   restOffPx: number
+  /** Frames on which focus was out of step with the row, and the worst of them */
+  focusOffFrames: number
+  focusOffMax: number
 }
 
 // In the page: waits for the row to move, then records every frame until it has been still for doneStillMs. Null
@@ -49,10 +64,12 @@ const recordAdvance = async ({
   advanceWaitMs,
   doneStillMs,
   movePx,
+  swipe,
 }: {
   advanceWaitMs: number
   doneStillMs: number
   movePx: number
+  swipe: boolean
 }): Promise<{ frames: Frame[]; pitch: number } | null> => {
   const track = document.querySelector<HTMLElement>('[data-bench="carousel"]')
   if (track === null) {
@@ -66,16 +83,47 @@ const recordAdvance = async ({
   const sample = (t: number): Frame => {
     const middle = track.scrollLeft + track.clientWidth / 2
     let off = Number.POSITIVE_INFINITY
+    let focusOff = 0
     for (const slide of slides) {
       const centre = slide.offsetLeft + slide.offsetWidth / 2 - middle
       if (Math.abs(centre) < Math.abs(off)) {
         off = centre
       }
+      if (pitch > 0 && Math.abs(centre) < pitch * 1.5) {
+        const focus = Math.max(0, 1 - Math.abs(centre) / pitch)
+        const picture = slide.firstElementChild
+        const light =
+          picture === null ? 0 : Number(getComputedStyle(picture).opacity)
+        const size = slide.getBoundingClientRect().width / slide.offsetWidth
+        focusOff = Math.max(
+          focusOff,
+          Math.abs(light - (0.4 + 0.6 * focus)),
+          Math.abs(size - (0.8 + 0.2 * focus))
+        )
+      }
     }
-    return { off, t, x: track.scrollLeft }
+    return { focusOff, off, t, x: track.scrollLeft }
   }
   const from = track.scrollLeft
   const started = performance.now()
+  // A trackpad's swipe: fingers speeding up, then the system's momentum dying away, an event every 8ms or so
+  if (swipe) {
+    const push = [1, 3, 7, 12, 17, 20]
+    const momentum = Array.from({ length: 60 }, (_, at) =>
+      Math.max(1, Math.round(20 * 0.94 ** (at + 1)))
+    )
+    const events = [...push, ...momentum]
+    const send = () => {
+      const deltaX = events.shift()
+      if (deltaX !== undefined) {
+        track.dispatchEvent(
+          new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX })
+        )
+        setTimeout(send, 8)
+      }
+    }
+    send()
+  }
   // oxlint-disable-next-line promise/avoid-new -- settles on frames: the first move, then the rest after it
   return await new Promise((resolve) => {
     const frames: Frame[] = []
@@ -133,6 +181,9 @@ const judge = (frames: Frame[], pitch: number): Advance => {
   const [first] = frames
   const last = frames.at(-1) ?? first
   return {
+    focusOffFrames: frames.filter((f) => f.focusOff > FOCUS_OFF).length,
+    focusOffMax:
+      Math.round(Math.max(...frames.map((f) => f.focusOff)) * 1000) / 1000,
     motions,
     pitchPx: pitch,
     restOffPx: Math.round(last.off * 10) / 10,
@@ -141,23 +192,35 @@ const judge = (frames: Frame[], pitch: number): Advance => {
   }
 }
 
-// ADVANCES_PER_VISIT advances one after another, or why there was no sample
+interface Seen {
+  visit: string
+  swipe: boolean
+  advance: Advance
+}
+
+// ADVANCES_PER_VISIT advances one after another, then a swipe, or why there was no sample
 const recordVisit = async (
   page: Page,
   visit: string
-): Promise<{ visit: string; advance: Advance }[] | string> => {
-  const seen: { visit: string; advance: Advance }[] = []
-  for (let index = 0; index < ADVANCES_PER_VISIT; index += 1) {
+): Promise<Seen[] | string> => {
+  const seen: Seen[] = []
+  for (let index = 0; index <= ADVANCES_PER_VISIT; index += 1) {
+    const swipe = index === ADVANCES_PER_VISIT
     // oxlint-disable-next-line no-await-in-loop -- one advance after another
     const recorded = await page.evaluate(recordAdvance, {
       advanceWaitMs: ADVANCE_WAIT_MS,
       doneStillMs: DONE_STILL_MS,
       movePx: MOVE_PX,
+      swipe,
     })
     if (recorded === null) {
-      return `no sample: the row did not advance within ${ADVANCE_WAIT_MS / 1000}s (${visit})`
+      return `no sample: the row did not move within ${ADVANCE_WAIT_MS / 1000}s (${swipe ? 'a swipe, ' : ''}${visit})`
     }
-    seen.push({ advance: judge(recorded.frames, recorded.pitch), visit })
+    seen.push({
+      advance: judge(recorded.frames, recorded.pitch),
+      swipe,
+      visit,
+    })
   }
   return seen
 }
@@ -187,23 +250,29 @@ const advances = async (
     }
     const seen = [...afterLoad, ...afterBack]
     const all = seen.map(({ advance }) => advance)
+    // A swipe may go on several slides: how far is the row's to choose
+    const own = seen.filter(({ swipe }) => !swipe)
     return {
       errors: [],
       samples: [
         {
           notes: seen.map(
-            ({ visit, advance }, index) =>
-              `advance ${index + 1} (${visit}): ${advance.motions} motion(s), ${advance.reversals} reversal(s), moved ${advance.travelPx}px of a ${advance.pitchPx}px slide, rests ${advance.restOffPx}px off centre`
+            ({ visit, swipe, advance }, index) =>
+              `${swipe ? 'swipe' : 'advance'} ${index + 1} (${visit}): ${advance.motions} motion(s), ${advance.reversals} reversal(s), moved ${advance.travelPx}px of a ${advance.pitchPx}px slide, rests ${advance.restOffPx}px off centre, focus up to ${advance.focusOffMax} off the row on ${advance.focusOffFrames} frame(s)`
           ),
           values: {
-            advances: all.length,
+            advances: own.length,
+            focusOffMax: Math.max(...all.map((a) => a.focusOffMax)),
+            focusOffRow: all.reduce((sum, a) => sum + a.focusOffFrames, 0),
             offMaxPx: Math.max(...all.map((a) => Math.abs(a.restOffPx))),
             restsOffSlide: all.filter((a) => Math.abs(a.restOffPx) > OFF_PX)
               .length,
             reversals: all.reduce((sum, a) => sum + a.reversals, 0),
             splitAdvances: all.filter((a) => a.motions !== 1).length,
-            wrongTravel: all.filter(
-              (a) => Math.abs(a.travelPx - a.pitchPx) > OFF_PX
+            swipes: all.length - own.length,
+            wrongTravel: own.filter(
+              ({ advance }) =>
+                Math.abs(advance.travelPx - advance.pitchPx) > OFF_PX
             ).length,
           },
         },

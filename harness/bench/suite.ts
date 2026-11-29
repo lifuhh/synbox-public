@@ -579,8 +579,11 @@ export const SUITE: Benchmark[] = [
       count('reversals'),
       count('wrongTravel'),
       count('restsOffSlide'),
+      count('focusOffRow'),
+      count('focusOffMax', false),
       count('offMaxPx', false),
       count('advances', false),
+      count('swipes', false),
     ],
     run: carouselAdvanceAudit(),
     runs: 1,
@@ -588,7 +591,7 @@ export const SUITE: Benchmark[] = [
     surface: PWA_PORTRAIT.surface,
     timing: true,
     title:
-      'Home’s Recommendations row in the installed app (WebKit, 390×844), 3 auto-advances after load and 3 after coming back to Home, every frame: each one motion, no reversal, exactly one slide, ending within 1px of centre',
+      'Home’s Recommendations row in the installed app (WebKit, 390×844), 3 auto-advances and a trackpad swipe after load and again after coming back to Home, every frame: each one motion, no reversal, ending within 1px of centre (an advance exactly one slide on), each card’s brightness and size in step with the row',
   },
   {
     // The full-screen player on an iPhone on its side, turned by CSS (rotation lock on) and rotated by iOS (lock off,
