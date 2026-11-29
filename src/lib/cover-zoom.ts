@@ -1,6 +1,10 @@
 /** How a picture is drawn so that it fills its frame: moved by `x` and `y` (fractions of the frame), then scaled
  *  about the frame's centre by `zoom` */
-export type CoverFit = { zoom: number; x: number; y: number }
+export interface CoverFit {
+  zoom: number
+  x: number
+  y: number
+}
 
 // A black bar's pixels after JPEG compression: every channel stays under this
 const DARK = 28
