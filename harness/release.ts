@@ -9,8 +9,8 @@
 //   bun harness/release.ts --no-preview the same without the deploy preview, once the local smoke passed: 1 build
 //
 // What's New (docs/whats-new.md): a release that changes what listeners see ships the undated entry at the top of
-// src/lib/whats-new/entries.json, stamped with the ship date; without one it stops before anything runs. --dry-run
-// prints the entry.
+// src/lib/whats-new/entries.json, stamped with the ship date; without one it stops before anything runs. The fixes
+// line goes out once a day: when the day has it, the entry ships without it, or not at all. --dry-run prints the entry.
 //
 // Netlify build minutes are scarce: the local smoke (harness/local-site.ts, Netlify's own runtime on this machine)
 // runs first, so a broken staging stops the release with no build spent.
@@ -22,7 +22,11 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { BUG_FIXES, parseEntries } from '../src/lib/whats-new/model'
+import {
+  BUG_FIXES,
+  parseEntries,
+  shipEntries,
+} from '../src/lib/whats-new/model'
 import type { WhatsNewEntry } from '../src/lib/whats-new/model'
 import { isRecord, parseJson } from './bench/json'
 import { readVerdict, repoAt, storeDir } from './bench/store'
@@ -385,7 +389,7 @@ const today = () => new Intl.DateTimeFormat('en-CA').format(new Date())
  * The What's New entry this release ships: the undated one at the top of staging's entries. A release that changes
  * what listeners see and has none is refused, with the entry to add. Without --dry-run the entry's date is stamped
  * with today's and pushed to staging, so the check, the build and the site all carry it. Null when nothing a listener
- * sees changed.
+ * sees changed, or the entry only repeats the day's fixes line (shipEntries).
  */
 const whatsNew = (dir: string): WhatsNewEntry | null => {
   const seen = git('diff', '--name-only', 'origin/main', `origin/${STAGING}`)
@@ -400,7 +404,8 @@ const whatsNew = (dir: string): WhatsNewEntry | null => {
   }
   const file = path.join(dir, ENTRIES)
   const raw = readFileSync(file, 'utf-8')
-  const [next] = parseEntries(JSON.parse(raw))
+  const entries = parseEntries(JSON.parse(raw))
+  const [next] = entries
   const date = today()
   // Dated today by hand already: it ships as it is
   if (next?.date === date) {
@@ -416,25 +421,55 @@ const whatsNew = (dir: string): WhatsNewEntry | null => {
       ].join('\n')
     )
   }
-  say(`whats-new: ships "${next.title}" (${next.id})`)
-  for (const item of next.items) {
-    say(`  - ${item}`)
+  const shipped = shipEntries(entries, date)
+  const published = shipped.find(({ id }) => id === next.id) ?? null
+  if (published === null) {
+    say(
+      `whats-new: ${date} already has "${BUG_FIXES}"; "${next.title}" (${next.id}) is not published`
+    )
+  } else {
+    say(`whats-new: ships "${published.title}" (${published.id})`)
+    for (const item of published.items) {
+      say(`  - ${item}`)
+    }
+    if (published.items.length < next.items.length) {
+      say(`  ("${BUG_FIXES}" left out: ${date} already has it)`)
+    }
   }
   if (flags['dry-run'] === true) {
-    say(`whats-new: a release stamps it ${date}`)
-    return next
+    say(
+      published === null
+        ? 'whats-new: a release removes it'
+        : `whats-new: a release stamps it ${date}`
+    )
+    return published
   }
-  writeFileSync(file, raw.replace(/"date": null/u, `"date": "${date}"`))
+  // The keys in the file's own order: parsing sorts them
+  writeFileSync(file, JSON.stringify(shipped, ['id', 'date', 'title', 'items']))
+  run('bunx', ['vp', 'fmt', ENTRIES], dir)
   run('git', ['-C', dir, 'add', ENTRIES], dir)
   run(
     'git',
-    ['-C', dir, 'commit', '--quiet', '-m', `What's New: ship date ${date}`],
+    [
+      '-C',
+      dir,
+      'commit',
+      '--quiet',
+      '-m',
+      published === null
+        ? `What's New: no second fixes notice on ${date}`
+        : `What's New: ship date ${date}`,
+    ],
     dir
   )
   run('git', ['-C', dir, 'push', '--quiet', 'origin', `HEAD:${STAGING}`], dir)
   git('fetch', '--quiet', 'origin')
-  say(`whats-new: stamped ${date} and pushed to staging`)
-  return { ...next, date }
+  say(
+    published === null
+      ? 'whats-new: removed it and pushed to staging'
+      : `whats-new: stamped ${date} and pushed to staging`
+  )
+  return published
 }
 
 const release = () => {
