@@ -7,7 +7,7 @@ import LoadError from '@/components/shared/load-error'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAutoAdvance } from '@/hooks/use-auto-advance'
-import { useCoverZoom } from '@/hooks/use-cover-zoom'
+import { useCoverFit } from '@/hooks/use-cover-zoom'
 import { useLoopingCarousel } from '@/hooks/use-looping-carousel'
 import { loopCopies } from '@/lib/carousel-motion'
 import { useGetLandingPagePlaylist } from '@/lib/react-query/queries-and-mutations'
@@ -33,8 +33,8 @@ const isAfter = (item: number, active: number, count: number) => {
 const LOOP_BUFFER = 16
 
 // A song's picture, filling its card. A wide film's picture comes with black bars above and below (a 4:3 one,
-// at the sides): it is scaled about its centre until they fall outside the card. The scale is a transform, so
-// it adds to the hover's own `scale`
+// at the sides): it is centred on the part between them and scaled until they fall outside the card. Both are a
+// transform, so they add to the hover's own `scale`
 const Cover = ({
   item,
   eager,
@@ -44,7 +44,12 @@ const Cover = ({
   eager: boolean
   priority: boolean
 }) => {
-  const zoom: CssVars = { '--cover-zoom': useCoverZoom(item.videoId) }
+  const { x, y, zoom } = useCoverFit(item.thumbnailUrl)
+  const fit: CssVars = {
+    '--cover-x': `${x * 100}%`,
+    '--cover-y': `${y * 100}%`,
+    '--cover-zoom': zoom,
+  }
   return (
     <img
       decoding='async'
@@ -55,8 +60,8 @@ const Cover = ({
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={priority ? 'high' : 'auto'}
       data-bench='carousel-cover'
-      style={zoom}
-      className='unselectable size-full transform-[scale(var(--cover-zoom))] object-cover transition-transform duration-500 group-hover:scale-104 motion-reduce:transition-none'
+      style={fit}
+      className='unselectable size-full transform-[scale(var(--cover-zoom))_translate(var(--cover-x),var(--cover-y))] object-cover transition-transform duration-500 group-hover:scale-104 motion-reduce:transition-none'
     />
   )
 }

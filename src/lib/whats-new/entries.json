@@ -1,5 +1,11 @@
 [
   {
+    "id": "fixes-carousel-pictures",
+    "date": null,
+    "title": "Small Fixes",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "fixes-2026-11-29",
     "date": "2026-11-29",
     "title": "Fixes",
