@@ -7,15 +7,13 @@ import type { LibraryEnv } from './library-songs'
 import { lyricsRowIds } from './library-songs'
 import { isVideoId } from './songs'
 
-// The app's lyrics and karaoke timing, one song at a time, through the Worker: the lyrics row from Appwrite with the
-// Worker's own key, the timing from the backend's lookup service with the key it shares with the Worker. Each
+// The app's lyrics and karaoke timing, one song at a time, through the Worker: the lyrics row from the database, the
+// timing from the backend's lookup service with the key it shares with the Worker. Each
 // requester (an account, or a guest's network for the day) may open so many songs an hour; a song already opened
 // this hour is free again. The translations carry an invisible mark of who asked (traceMark), so a copied text can
 // be traced back (scripts/trace-decode.ts)
 
 export interface LyricsEnv extends Env, LibraryEnv {
-  // A server key with read access to the lyrics table (Appwrite console › API keys, scope rows.read)
-  APPWRITE_API_KEY?: string
   // The backend's lookup service, and the key it checks on lyric reads (synbox-transcribe-whisper)
   LOOKUP_BASE?: string
   LOOKUP_KEY?: string
@@ -36,6 +34,13 @@ export const LYRICS_FIELDS = [
   'plain_lyrics',
   'active_version',
 ] as const
+const INFO_FIELDS = [
+  'title',
+  'author',
+  'thumbnailUrl',
+  'songTitle',
+  'songArtist',
+] as const
 const TRACED_FIELDS = ['eng_translation', 'chi_translation'] as const
 
 // A guest browser: a song a minute keeps playing a queue and saving the last 30 songs for offline reading in reach. Its
@@ -46,8 +51,8 @@ const NETWORK_PER_HOUR = 300
 const ACCOUNT_PER_HOUR = 300
 const HOUR = 3_600_000
 const KEEP_HITS_DAYS = 30
-// A lyrics row or timing changes only on a fix or a new version; two minutes at the edge saves Appwrite and the
-// lookup service from repeat reads, and a fixer's new version shows within them
+// A lyrics row or timing changes only on a fix or a new version; two minutes at the edge saves the database and
+// the lookup service from repeat reads, and a fixer's new version shows within them
 const CACHE_SECONDS = 120
 const DATES_MAX = 50
 
@@ -332,61 +337,33 @@ const cached = async (
   return response
 }
 
-const appwriteRows = async (
-  env: LyricsEnv,
+type SongRow = Record<string, unknown> & { id: string }
+
+const songRows = async (
+  db: D1Database,
+  table: 'lyrics' | 'song_info',
   videoIds: string[],
   fields: readonly string[]
-): Promise<Record<string, unknown>[] | null> => {
-  const {
-    APPWRITE_URL: url = 'https://cloud.appwrite.io/v1',
-    APPWRITE_PROJECT_ID: project = '',
-    APPWRITE_DATABASE_ID: database = '',
-    APPWRITE_LYRICS_TABLE_ID: table = '',
-    APPWRITE_API_KEY: key = '',
-  } = env
-  if (project === '' || database === '' || table === '') {
-    console.error('lyrics: Appwrite settings missing')
-    return null
-  }
-  const rowIds = videoIds.flatMap(lyricsRowIds)
-  const queries = [
-    { attribute: '$id', method: 'equal', values: rowIds },
-    {
-      method: 'select',
-      values: ['$id', '$createdAt', '$updatedAt', ...fields],
-    },
-    { method: 'limit', values: [rowIds.length] },
-  ]
-    .map((query) => `queries[]=${encodeURIComponent(JSON.stringify(query))}`)
-    .join('&')
-  const headers: Record<string, string> = { 'X-Appwrite-Project': project }
-  if (key !== '') {
-    headers['X-Appwrite-Key'] = key
-  }
-  const response = await fetch(
-    `${url}/tablesdb/${database}/tables/${table}/rows?${queries}&total=false`,
-    { headers }
-  )
-  if (!response.ok) {
-    console.error(`lyrics: Appwrite answered ${response.status}`)
-    return null
-  }
-  const body: { rows?: unknown } = await response.json()
-  return Array.isArray(body.rows)
-    ? body.rows.filter(
-        (row): row is Record<string, unknown> =>
-          typeof row === 'object' && row !== null
-      )
-    : []
+) => {
+  const ids = videoIds.flatMap(lyricsRowIds)
+  const columns = ['id', 'createdAt', 'updatedAt', ...fields]
+    .map((column) => `"${column}"`)
+    .join(', ')
+  const places = ids.map((_, index) => `?${index + 1}`).join(', ')
+  const { results } = await db
+    .prepare(`select ${columns} from "${table}" where "id" in (${places})`)
+    .bind(...ids)
+    .all<SongRow>()
+  return results
 }
 
-// The row of each video, the current id encoding winning over the old one (src/lib/appwrite/api.ts)
-const rowsByVideo = (videoIds: string[], rows: Record<string, unknown>[]) => {
-  const found = new Map<string, Record<string, unknown>>()
+// The row of each video, the current id encoding winning over the old one
+const rowsByVideo = (videoIds: string[], rows: SongRow[]) => {
+  const found = new Map<string, SongRow>()
   for (const videoId of videoIds) {
     const [current, legacy] = lyricsRowIds(videoId)
     const row =
-      rows.find((r) => r.$id === current) ?? rows.find((r) => r.$id === legacy)
+      rows.find((r) => r.id === current) ?? rows.find((r) => r.id === legacy)
     if (row !== undefined) {
       found.set(videoId, row)
     }
@@ -395,10 +372,8 @@ const rowsByVideo = (videoIds: string[], rows: Record<string, unknown>[]) => {
 }
 
 const datesOf = (row: Record<string, unknown>) => ({
-  createdAt:
-    typeof row.$createdAt === 'string' ? Date.parse(row.$createdAt) : 0,
-  updatedAt:
-    typeof row.$updatedAt === 'string' ? Date.parse(row.$updatedAt) : 0,
+  createdAt: typeof row.createdAt === 'string' ? Date.parse(row.createdAt) : 0,
+  updatedAt: typeof row.updatedAt === 'string' ? Date.parse(row.updatedAt) : 0,
 })
 
 export const lyrics = new Hono<{ Bindings: LyricsEnv }>()
@@ -418,18 +393,43 @@ const preflight = (c: Ctx) => {
 lyrics.options('/lyrics/:videoId', preflight)
 lyrics.options('/lyrics-dates', preflight)
 lyrics.options('/karaoke/:videoId', preflight)
+lyrics.options('/song-info', preflight)
+
+const idsOf = (c: Ctx) => {
+  const ids = (c.req.query('ids') ?? '').split(',').filter((id) => id !== '')
+  return ids.length > 0 && ids.length <= DATES_MAX && ids.every(isVideoId)
+    ? ids
+    : null
+}
+
+// What up to DATES_MAX songs are called and when each was added; a video that is not in the library is left out
+lyrics.get('/song-info', async (c) => {
+  const cors = corsOf(c)
+  const ids = idsOf(c)
+  if (ids === null) {
+    return c.json({ code: 'bad_request' }, 400, cors)
+  }
+  const rows = await songRows(c.env.DB, 'song_info', ids, INFO_FIELDS)
+  const songs = [...rowsByVideo(ids, rows)].map(([videoId, row]) => ({
+    addedAt: row.createdAt,
+    author: row.author,
+    songArtist: row.songArtist,
+    songTitle: row.songTitle,
+    thumbnailUrl: row.thumbnailUrl,
+    title: row.title,
+    videoId,
+  }))
+  return c.json({ songs }, 200, cors)
+})
 
 // The dates of up to DATES_MAX songs' lyrics, no text: what the offline copy checks before fetching a song again
 lyrics.get('/lyrics-dates', async (c) => {
   const cors = corsOf(c)
-  const ids = (c.req.query('ids') ?? '').split(',').filter((id) => id !== '')
-  if (ids.length === 0 || ids.length > DATES_MAX || !ids.every(isVideoId)) {
+  const ids = idsOf(c)
+  if (ids === null) {
     return c.json({ code: 'bad_request' }, 400, cors)
   }
-  const rows = await appwriteRows(c.env, ids, [])
-  if (rows === null) {
-    return c.json({ code: 'unavailable' }, 503, cors)
-  }
+  const rows = await songRows(c.env.DB, 'lyrics', ids, [])
   const songs = [...rowsByVideo(ids, rows)].map(([videoId, row]) => ({
     videoId,
     ...datesOf(row),
@@ -469,10 +469,7 @@ lyrics.get('/lyrics/:videoId', async (c) => {
     return tooMany(c, wait)
   }
   const response = await cached(`lyrics/${videoId}`, async () => {
-    const rows = await appwriteRows(c.env, [videoId], LYRICS_FIELDS)
-    if (rows === null) {
-      return Response.json({ code: 'unavailable' }, { status: 503 })
-    }
+    const rows = await songRows(c.env.DB, 'lyrics', [videoId], LYRICS_FIELDS)
     const row = rowsByVideo([videoId], rows).get(videoId)
     if (row === undefined) {
       return Response.json({ code: 'not_found' }, { status: 404 })

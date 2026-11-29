@@ -1,22 +1,16 @@
-// Whether a video is a song in Synbox's library: its lyrics row exists in Appwrite, the backend's own test
+// Whether a video is a song in Synbox's library: its lyrics row exists, the backend's own test
 // (synbox-transcribe-whisper › services/discovery/library.py). Listens and likes are kept only for library songs,
 // so a YouTube id pasted into a /v/ link adds nothing
 
 export interface LibraryEnv {
-  APPWRITE_URL?: string
-  // The same values as the app's VITE_APPWRITE_PROJECT_ID, _DATABASE_ID and _LYRICS_COLLECTION_ID
-  APPWRITE_PROJECT_ID?: string
-  APPWRITE_DATABASE_ID?: string
-  APPWRITE_LYRICS_TABLE_ID?: string
-  // A server key with read access to the lyrics table; the Worker reads it with this key
-  APPWRITE_API_KEY?: string
+  DB: D1Database
 }
 
-// `unknown`: Appwrite didn't answer, or the Worker has no Appwrite settings. Callers refuse the write
+// `unknown`: the database didn't answer. Callers refuse the write
 export type Membership = 'in' | 'out' | 'unknown'
 
 // A song's row under the current id encoding and under the one used before the 2026-10 migration
-// (src/utils › createAppwriteIdFromYoutubeId, legacyAppwriteIdFromYoutubeId); the backend reads both
+// (synbox-transcribe-whisper › services/song_store.py); the backend reads both
 const ENCODED_START: Record<string, string> = { '-': 'yt_h', _: 'yt_u' }
 export const lyricsRowIds = (videoId: string) => {
   const start = ENCODED_START[videoId.charAt(0)]
@@ -35,51 +29,20 @@ const OUT_SECONDS = 60
 const cacheKey = (videoId: string) =>
   new Request(`https://api.synbox.io/__library/${videoId}`)
 
-const askAppwrite = async (
-  env: LibraryEnv,
-  videoId: string,
-  fetcher: typeof fetch
+const askLibrary = async (
+  db: D1Database,
+  videoId: string
 ): Promise<Membership> => {
-  const {
-    APPWRITE_URL: url = 'https://cloud.appwrite.io/v1',
-    APPWRITE_PROJECT_ID: project,
-    APPWRITE_DATABASE_ID: database,
-    APPWRITE_LYRICS_TABLE_ID: table,
-  } = env
-  if (
-    project === undefined ||
-    project === '' ||
-    database === undefined ||
-    database === '' ||
-    table === undefined ||
-    table === ''
-  ) {
-    console.error('library check: Appwrite settings missing')
-    return 'unknown'
-  }
-  const queries = [
-    { attribute: '$id', method: 'equal', values: lyricsRowIds(videoId) },
-    { method: 'select', values: ['$id'] },
-  ]
-    .map((query) => `queries[]=${encodeURIComponent(JSON.stringify(query))}`)
-    .join('&')
+  const ids = lyricsRowIds(videoId)
+  const places = ids.map((_, index) => `?${index + 1}`).join(', ')
   try {
-    const headers: Record<string, string> = { 'X-Appwrite-Project': project }
-    if (env.APPWRITE_API_KEY !== undefined && env.APPWRITE_API_KEY !== '') {
-      headers['X-Appwrite-Key'] = env.APPWRITE_API_KEY
-    }
-    const response = await fetcher(
-      `${url}/tablesdb/${database}/tables/${table}/rows?${queries}&total=false`,
-      { headers }
-    )
-    if (!response.ok) {
-      console.error(`library check: Appwrite answered ${response.status}`)
-      return 'unknown'
-    }
-    const body: { rows?: unknown[] } = await response.json()
-    return Array.isArray(body.rows) && body.rows.length > 0 ? 'in' : 'out'
+    const row = await db
+      .prepare(`select 1 from "lyrics" where "id" in (${places}) limit 1`)
+      .bind(...ids)
+      .first()
+    return row === null ? 'out' : 'in'
   } catch (error) {
-    console.error('library check: Appwrite unreachable', error)
+    console.error('library check: the database did not answer', error)
     return 'unknown'
   }
 }
@@ -87,7 +50,6 @@ const askAppwrite = async (
 export const libraryMembership = async (
   env: LibraryEnv,
   videoId: string,
-  fetcher: typeof fetch = fetch,
   // The colo's cache on Cloudflare; none in tests
   cache: Cache | undefined = 'caches' in globalThis ? caches.default : undefined
 ): Promise<Membership> => {
@@ -95,7 +57,7 @@ export const libraryMembership = async (
   if (cached !== undefined) {
     return (await cached.text()) === 'in' ? 'in' : 'out'
   }
-  const membership = await askAppwrite(env, videoId, fetcher)
+  const membership = await askLibrary(env.DB, videoId)
   if (membership !== 'unknown') {
     await cache?.put(
       cacheKey(videoId),

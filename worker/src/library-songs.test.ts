@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 
 import worker from './index'
 import { lyricsRowIds } from './library-songs'
@@ -10,32 +10,17 @@ const DEVICE = '0f8b3c3e-6a1e-4c62-9d2a-5b7d1f0c9e11'
 const BROWSER =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1'
 
-afterEach(() => {
-  mock.restore()
-})
-
-// Appwrite as the Worker sees it: a lyrics row for SONG only, or no answer at all
-const appwrite = (state: 'up' | 'down') => {
-  const asked: string[] = []
-  // oxlint-disable-next-line eslint/require-await -- fetch's shape; nothing here waits
-  const answer = async (input: RequestInfo | URL) => {
-    const url = input instanceof Request ? input.url : input.toString()
-    asked.push(url)
-    if (state === 'down') {
-      return new Response('', { status: 502 })
-    }
-    const rows = url.includes(SONG) ? [{ $id: SONG }] : []
-    return Response.json({ rows, total: 0 })
-  }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun's fetch type adds preconnect, never called here
-  spyOn(globalThis, 'fetch').mockImplementation(answer as typeof fetch)
-  return asked
-}
-
 const SECRET = 'test-secret-test-secret-test-secret'
 
+// One song in the library
 const setup = async () => {
-  const { db } = migratedD1()
+  const { db, sqlite } = migratedD1()
+  await db
+    .prepare(
+      `insert into "lyrics" ("id", "createdAt", "updatedAt") values (?1, '', '')`
+    )
+    .bind(lyricsRowIds(SONG)[0])
+    .run()
   await db
     .prepare(
       `insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
@@ -44,9 +29,6 @@ const setup = async () => {
     .run()
   const cookie = await sessionCookie(db, SECRET, 'me')
   const env = {
-    APPWRITE_DATABASE_ID: 'db',
-    APPWRITE_LYRICS_TABLE_ID: 'lyrics',
-    APPWRITE_PROJECT_ID: 'project',
     BETTER_AUTH_SECRET: SECRET,
     BETTER_AUTH_URL: 'http://localhost:5173',
     DB: db,
@@ -92,11 +74,10 @@ const setup = async () => {
       },
       method: 'PUT',
     })
-  return { call, cookie, like, listen, listens }
+  return { call, cookie, like, listen, listens, sqlite }
 }
 
 test('a library song counts its listen and like; any other video is refused and leaves nothing', async () => {
-  const asked = appwrite('up')
   const { call, like, listen, listens } = await setup()
   const counted = await listen(SONG)
   const liked = await like(SONG)
@@ -112,20 +93,17 @@ test('a library song counts its listen and like; any other video is refused and 
   expect([await listens(SONG), await listens(NOT_A_SONG)]).toEqual([1, 0])
   const recent = await call('/api/songs/recent')
   expect(await recent.json()).toEqual({ videoIds: [SONG] })
-  // Appwrite is asked with the project header, for the row under both id encodings
-  expect(asked.every((url) => url.includes('/tables/lyrics/rows?'))).toBe(true)
 })
 
-test('while Appwrite is down, listens are refused rather than counted blind', async () => {
-  appwrite('down')
-  const { listen, listens } = await setup()
+test("while the songs can't be read, listens are refused rather than counted blind", async () => {
+  const { listen, listens, sqlite } = await setup()
+  sqlite.run(`drop table "lyrics"`)
   const response = await listen(SONG)
   expect(response.status).toBe(503)
   expect(await listens(SONG)).toBe(0)
 })
 
 test('a replayed listen counts once; a listen from neither an account nor a device is refused', async () => {
-  appwrite('up')
   const { call, cookie, listen, listens } = await setup()
   const statuses = []
   for (let n = 0; n < 5; n += 1) {
@@ -146,7 +124,6 @@ test('a replayed listen counts once; a listen from neither an account nor a devi
 })
 
 test('a listen from a driven browser or a crawler is answered and not counted', async () => {
-  appwrite('up')
   const { call, listens } = await setup()
   const send = async (
     device: string,
@@ -174,7 +151,6 @@ test('a listen from a driven browser or a crawler is answered and not counted', 
 })
 
 test("a guest can't like: refused without writing, and the stats count no like", async () => {
-  appwrite('up')
   const { call, like } = await setup()
   const refused = await like(SONG, false)
   expect([refused.status, await refused.json()]).toEqual([

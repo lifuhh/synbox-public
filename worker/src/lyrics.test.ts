@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 
 import worker from './index'
+import { lyricsRowIds } from './library-songs'
 import {
   LYRICS_FIELDS,
   markColumn,
@@ -21,7 +22,7 @@ afterEach(() => {
   mock.restore()
 })
 
-// Appwrite and the lookup service as the Worker sees them: a row for SONG and OTHER, every column filled
+// The lookup service as the Worker sees it
 const upstream = () => {
   const asked: { url: string; headers: Headers }[] = []
   // oxlint-disable-next-line eslint/require-await -- fetch's shape; nothing here waits
@@ -31,31 +32,39 @@ const upstream = () => {
     if (url.includes('/karaoke/')) {
       return Response.json({ lines: [], version: 2 })
     }
-    const decoded = decodeURIComponent(url)
-    const rows = [SONG, OTHER, THIRD]
-      .filter((id) => decoded.includes(id))
-      .map((id) => ({
-        $createdAt: '2026-10-01T00:00:00.000+00:00',
-        $id: id,
-        $updatedAt: '2026-10-02T00:00:00.000+00:00',
-        active_version: 2,
-        chi_translation: JSON.stringify(['第一行', '']),
-        eng_translation: JSON.stringify(['First line', '']),
-        full_lyrics: 'never sent',
-        labelled_full_lyrics: '[]',
-        plain_lyrics: 'plain',
-        romaji: JSON.stringify(['ichi']),
-        visit_count: 9,
-      }))
-    return Response.json({ rows, total: 0 })
+    throw new Error(`unexpected fetch of ${url}`)
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun's fetch type adds preconnect, never called here
   spyOn(globalThis, 'fetch').mockImplementation(answer as typeof fetch)
   return asked
 }
 
-const setup = async (guestPerHour = '60', networkPerHour = '300') => {
+const addSong = async (db: D1Database, videoId: string) => {
+  await db
+    .prepare(
+      `insert into "lyrics" ("id", "active_version", "chi_translation", "eng_translation", "full_lyrics",
+         "labelled_full_lyrics", "plain_lyrics", "romaji", "visit_count", "createdAt", "updatedAt")
+       values (?1, 2, ?2, ?3, 'never sent', '[]', 'plain', ?4, 9, '2026-10-01T00:00:00.000Z', '2026-10-02T00:00:00.000Z')`
+    )
+    .bind(
+      lyricsRowIds(videoId)[0],
+      JSON.stringify(['第一行', '']),
+      JSON.stringify(['First line', '']),
+      JSON.stringify(['ichi'])
+    )
+    .run()
+}
+
+const setup = async (
+  guestPerHour = '60',
+  networkPerHour = '300',
+  songs = [SONG, OTHER, THIRD]
+) => {
   const { db } = migratedD1()
+  for (const song of songs) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- a few rows, one after another
+    await addSong(db, song)
+  }
   await db
     .prepare(
       `insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
@@ -64,10 +73,6 @@ const setup = async (guestPerHour = '60', networkPerHour = '300') => {
     .run()
   const cookie = await sessionCookie(db, SECRET, 'me')
   const env = {
-    APPWRITE_API_KEY: 'server-key',
-    APPWRITE_DATABASE_ID: 'db',
-    APPWRITE_LYRICS_TABLE_ID: 'lyrics',
-    APPWRITE_PROJECT_ID: 'project',
     BETTER_AUTH_SECRET: SECRET,
     BETTER_AUTH_URL: 'http://localhost:5173',
     DB: db,
@@ -108,11 +113,11 @@ const setup = async (guestPerHour = '60', networkPerHour = '300') => {
     const response = await call(path, headers)
     return response.status
   }
-  return { call, cookie, statusOf }
+  return { call, cookie, db, statusOf }
 }
 
-test('a song is the fields the app reads, no others, with the Worker key', async () => {
-  const asked = upstream()
+test('a song is the fields the app reads, no others', async () => {
+  upstream()
   const { call } = await setup()
   const response = await call(`/api/lyrics/${SONG}`)
   expect(response.status).toBe(200)
@@ -121,7 +126,6 @@ test('a song is the fields the app reads, no others, with the Worker key', async
     ['createdAt', 'updatedAt', 'videoId', ...LYRICS_FIELDS].toSorted()
   )
   expect(body).not.toHaveProperty('full_lyrics')
-  expect(asked[0]?.headers.get('X-Appwrite-Key')).toBe('server-key')
 })
 
 test('there is no list of lyrics: dates only, and only for named songs', async () => {
@@ -279,22 +283,48 @@ test('a song missing while it generates is found the moment it saves: a miss is 
           ? Response.json({ lines: [], version: 0 })
           : Response.json({ code: 'not_found' }, { status: 404 })
       }
-      const rows = saved
-        ? [{ $createdAt: '', $id: THIRD, $updatedAt: '', active_version: 0 }]
-        : []
-      return Response.json({ rows, total: rows.length })
+      throw new Error(`unexpected fetch of ${url}`)
     }
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun's fetch type adds preconnect, never called here
     spyOn(globalThis, 'fetch').mockImplementation(answer as typeof fetch)
-    const { call, statusOf } = await setup()
+    const { call, db, statusOf } = await setup('60', '300', [])
     const missing = await call(`/api/lyrics/${THIRD}`)
     expect(missing.status).toBe(404)
     expect(missing.headers.get('cache-control')).toBe('no-store')
     expect(await statusOf(`/api/karaoke/${THIRD}`)).toBe(404)
     saved = true
+    await addSong(db, THIRD)
     expect(await statusOf(`/api/lyrics/${THIRD}`)).toBe(200)
     expect(await statusOf(`/api/karaoke/${THIRD}`)).toBe(200)
   } finally {
     restore()
   }
+})
+
+test('song info names the songs asked for, under either id encoding, and leaves out the rest', async () => {
+  upstream()
+  const { call, db, statusOf } = await setup()
+  for (const [id, title] of [
+    ['yt_h0-OZND5HY0', 'current'],
+    ['yt__0_OZND5HY0', 'legacy'],
+    ['yt_PYhCIS29_tc', 'only legacy'],
+  ]) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- three rows, one after another
+    await db
+      .prepare(
+        `insert into "song_info" ("id", "title", "author", "thumbnailUrl", "createdAt", "updatedAt")
+         values (?1, ?2, 'a', 'u', '2026-10-01T00:00:00.000Z', '')`
+      )
+      .bind(id, title)
+      .run()
+  }
+  const response = await call(
+    '/api/song-info?ids=-0-OZND5HY0,PYhCIS29-tc,6rG_irmOQsM'
+  )
+  const body: { songs: Record<string, unknown>[] } = await response.json()
+  expect(body.songs.map((song) => [song.videoId, song.title])).toEqual([
+    ['-0-OZND5HY0', 'current'],
+    ['PYhCIS29-tc', 'only legacy'],
+  ])
+  expect(await statusOf('/api/song-info?ids=short')).toBe(400)
 })
