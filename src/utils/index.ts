@@ -187,36 +187,6 @@ export const readFieldText = (input: string): FieldText => {
   return videoId === null ? { kind: 'bad' } : { kind: 'video', videoId }
 }
 
-// Appwrite ids may hold '-' and '_' but not start with one, so only a leading '-' or '_' is encoded.
-// Same as the backend's AppwriteService.create_appwrite_id, and reversible.
-// The inverse of createAppwriteIdFromYoutubeId. Encoded ids are 14 characters, so an 11-character video
-// id that happens to start with yt_h stays as it is
-export const youtubeIdFromAppwriteId = (id: string): string => {
-  if (id.length === 14 && id.startsWith('yt_h')) {
-    return `-${id.slice(4)}`
-  }
-  if (id.length === 14 && id.startsWith('yt_u')) {
-    return `_${id.slice(4)}`
-  }
-  return id
-}
-
-export const createAppwriteIdFromYoutubeId = (id: string): string => {
-  if (id.startsWith('-')) {
-    return `yt_h${id.slice(1)}`
-  }
-  if (id.startsWith('_')) {
-    return `yt_u${id.slice(1)}`
-  }
-  return id
-}
-
-// Rows saved before the 2026-10 id migration used 'yt_' + id with every '-' as '_'.
-export const legacyAppwriteIdFromYoutubeId = (id: string): string =>
-  /^[a-zA-Z0-9_]{1,36}$/u.test(id) && !id.startsWith('_')
-    ? id
-    : `yt_${id.split('-').join('_')}`
-
 // A song's time as the player shows it: 83.4 → "1:23"
 export const formatClock = (seconds: number) => {
   const whole = Math.max(0, Math.floor(seconds))

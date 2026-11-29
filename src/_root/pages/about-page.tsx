@@ -78,7 +78,6 @@ const BUILT_WITH = [
       'Cloudflare',
       'Netlify',
       'TypeSafe Jev',
-      'Appwrite',
       'Sentry',
     ],
   },

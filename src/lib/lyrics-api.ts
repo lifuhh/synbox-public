@@ -6,7 +6,7 @@ import { deviceId } from '@/lib/song-stats'
 // address in VITE_SYNBOX_API_URL (api.synbox.io), not through synbox.io/api, so the Worker counts each visitor's own
 // network; an account sends its backend token. Unset, the dev and preview servers answer the same paths themselves
 // (dev/lyrics-proxy.ts)
-const API = import.meta.env.VITE_SYNBOX_API_URL ?? ''
+export const API = import.meta.env.VITE_SYNBOX_API_URL ?? ''
 
 export class RateLimitedError extends Error {
   constructor() {

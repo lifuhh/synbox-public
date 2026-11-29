@@ -1,7 +1,7 @@
 /* oxlint-disable promise/prefer-await-to-then -- zod's .catch() sets a schema's fallback value; it is not a promise */
 import { z } from 'zod'
 
-import type { GallerySong } from '@/lib/appwrite/api'
+import type { GallerySong } from '@/lib/song-info'
 import { shuffleArray } from '@/utils'
 
 import { LOOKUP_ADDRESS } from './address'
@@ -112,7 +112,7 @@ export const libraryRetryDelay = (failures: number, error: Error) => {
 
 // Every song in the library, in a fresh order each visit. Same-origin: a Netlify function asks the lookup
 // service and answers its last good list when that service is cold (netlify/library-songs.ts), so the home page
-// costs no Appwrite reads and doesn't wait on a cold start. 503 only before any list was ever kept
+// costs no database reads and doesn't wait on a cold start. 503 only before any list was ever kept
 export const getLibrarySongs = async (): Promise<LibraryListSong[]> => {
   const response = await fetch('/api/library/songs')
   if (!response.ok) {

@@ -37,16 +37,20 @@ const serveLyrics = async (
   res: ServerResponse,
   next: (error?: unknown) => void
 ) => {
-  if (!/^\/api\/(?:lyrics|lyrics-dates|karaoke)\b/u.test(req.url ?? '')) {
+  if (
+    !/^\/api\/(?:lyrics|lyrics-dates|karaoke|song-info)\b/u.test(req.url ?? '')
+  ) {
     // oxlint-disable-next-line node/callback-return -- Connect's next() passes the request on
     next()
     return
   }
   try {
-    const env = loadEnv(process.env.NODE_ENV ?? 'development', envDir, '')
+    const device = req.headers['x-synbox-device']
     const response = await handleLyrics(
-      new Request(new URL(req.url ?? '', 'http://localhost')),
-      env
+      new Request(new URL(req.url ?? '', 'http://localhost'), {
+        headers:
+          typeof device === 'string' ? { 'X-Synbox-Device': device } : {},
+      })
     )
     if (response === null) {
       // oxlint-disable-next-line node/callback-return -- as above

@@ -22,11 +22,11 @@ import {
   useAdminRecommendations,
   useSaveRecommendations,
 } from '@/lib/admin'
-import { getSongInfoBySongId } from '@/lib/appwrite/api'
 import { useGallerySongs } from '@/lib/react-query/queries-and-mutations'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 import { MAX_RECOMMENDATIONS, toRecommendation } from '@/lib/recommendations'
 import type { Recommendation } from '@/lib/recommendations'
+import { getSongInfoBySongId } from '@/lib/song-info'
 import { fold } from '@/lib/text-search'
 import { getYoutubeVideoInfo } from '@/lib/youtube/api'
 import { extractVideoId } from '@/utils'

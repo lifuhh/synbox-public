@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-// The lyrics row as Appwrite stores it: every field is a JSON array in a string, index-aligned by line
+// The lyrics row as the database stores it: every field is a JSON array in a string, index-aligned by line
 const lyricLineSchema = z.object({
   endSeconds: z.number(),
   startSeconds: z.number(),

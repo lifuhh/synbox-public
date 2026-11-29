@@ -88,7 +88,7 @@ The same groups as the [About page](https://synbox.io/about), with a little more
 
 - **Code:** TypeScript and React on Vite, Tailwind CSS. Python and Flask for the lyrics service. SQL on Cloudflare D1. Better Auth for Google sign-in.
 - **AI:** LLMs, speech recognition and NLP make each song's lyrics, readings and translations; evals keep them accurate. TypeSafe's Jev understands searches and tags each song's mood and voice.
-- **Platforms:** OpenAI, Anthropic Claude, ElevenLabs and TypeSafe for AI. Google Cloud runs the lyrics service, Cloudflare the accounts, Netlify the site, Appwrite the song files. YouTube's embedded player and Data API for video. Sentry for errors.
+- **Platforms:** OpenAI, Anthropic Claude, ElevenLabs and TypeSafe for AI. Google Cloud runs the lyrics service, Cloudflare the accounts, songs and their files, Netlify the site. YouTube's embedded player and Data API for video. Sentry for errors.
 
 Security lives in code: a strict Content-Security-Policy, HSTS, rate limits, per-account quotas, and a build that fails instead of shipping source maps.
 

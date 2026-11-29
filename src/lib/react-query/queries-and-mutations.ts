@@ -3,10 +3,10 @@ import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 
 import type { formattedYoutubeVideoItemForCarousel } from '@/types'
 
-import { getSongInfoBySongId } from '../appwrite/api'
 import { justMade } from '../generation/store'
 import { fetchLyricsRow, RateLimitedError } from '../lyrics-api'
 import { getLandingPagePlaylist } from '../recommendations'
+import { getSongInfoBySongId } from '../song-info'
 import { getKaraoke } from '../synbox-flask/api'
 import type { LibraryListSong } from '../synbox-flask/discovery'
 import {
