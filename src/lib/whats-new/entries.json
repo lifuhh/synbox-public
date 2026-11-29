@@ -4,20 +4,9 @@
     "date": null,
     "title": "Smoother Recommendations",
     "items": [
-      "Recommendations glide to the next song in one smooth move, lighting up as it reaches the centre"
+      "Recommendations glide to the next song in one smooth move, lighting up as it reaches the centre",
+      "Bug fixes and performance improvements"
     ]
-  },
-  {
-    "id": "fixes-carousel-pictures",
-    "date": "2026-11-29",
-    "title": "Small Fixes",
-    "items": ["Bug fixes and performance improvements"]
-  },
-  {
-    "id": "fixes-2026-11-29",
-    "date": "2026-11-29",
-    "title": "Fixes",
-    "items": ["Bug fixes and performance improvements"]
   },
   {
     "id": "fixes-menus-one-at-a-time",
