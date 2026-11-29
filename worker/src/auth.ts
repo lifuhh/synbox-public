@@ -24,6 +24,9 @@ const adminEmails = (env: Env) =>
 
 export const createAuth = (env: Env) =>
   betterAuth({
+    // Migrations are applied before a deploy. Checking the schema again cost each request that asks who is signed in
+    // some 30 queries, half of the database's daily free reads (2026-11-29)
+    advanced: { database: { validateSchema: false } },
     baseURL: env.BETTER_AUTH_URL,
     database: env.DB,
     // Google verifies the address, and Google is the only way in, so the address is enough to trust

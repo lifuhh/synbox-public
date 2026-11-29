@@ -755,6 +755,7 @@ export interface AccountGeneration {
 
 // One account's songs still going and those that ended in the last hour, oldest first: what every tab and device of
 // the account shows in its progress panel, whichever one asked for the song
+// A union, not an "or": each half then reads only its own index
 export const accountGenerations = async (
   db: D1Database,
   userId: string,
@@ -764,9 +765,12 @@ export const accountGenerations = async (
   const { results } = await db
     .prepare(
       `select "id", "videoId", "kind", "status", "stage", "fraction", "createdAt", "finishedAt", "errorCode"
-       from "generation"
-       where "userId" = ?1 and ("status" in ('reserved', 'running') or "finishedAt" > ?2)
-       order by "createdAt" limit 20`
+       from "generation" where rowid in (
+         select rowid from "generation" where "userId" = ?1 and "status" in ('reserved', 'running')
+         union all
+         select rowid from "generation" where "userId" = ?1 and "finishedAt" > ?2
+       )
+       order by "createdAt", rowid limit 20`
     )
     .bind(userId, now.getTime() - ACCOUNT_FINISHED_MS)
     .all<AccountGeneration>()

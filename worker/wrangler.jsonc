@@ -16,6 +16,7 @@
       "migrations_dir": "migrations",
     },
   ],
+  "r2_buckets": [{ "binding": "SONGS", "bucket_name": "synbox-songs" }],
   // Daily: drops reports the backend's 12-hourly fixer left open for 3 days (src/reports.ts › expireReports),
   // listen rows past their hour (src/songs.ts › pruneListens) and song checks past their 24 hours
   // (src/validations.ts › pruneValidations)
@@ -28,7 +29,7 @@
   // lyrics table for src/lyrics.ts and src/library-songs.ts), LOOKUP_KEY (the lookup service holds the same value)
   // and TRACE_KEY (signs the translations' invisible mark: src/lyrics.ts, scripts/trace-decode.ts), and CONTACT_TO
   // (where the Contact form is emailed: a verified Email Routing destination of the account; without it messages
-  // are only kept for /admin: src/contact.ts)
+  // are only kept for /admin: src/contact.ts), and STORE_TOKEN (the backend holds the same value: src/store.ts)
   // The Contact form's email (src/contact.ts). No restriction attribute, so no address is written here: the binding
   // may mail any verified destination of the account, and CONTACT_TO picks it. The sender must be on one of the
   // account's Email Routing domains
@@ -59,6 +60,7 @@
   },
   "env": {
     "dev": {
+      "r2_buckets": [{ "binding": "SONGS", "bucket_name": "synbox-songs" }],
       "d1_databases": [
         {
           "binding": "DB",

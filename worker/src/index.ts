@@ -114,6 +114,8 @@ import {
   readStats,
   setLike,
 } from './songs'
+import { store } from './store'
+import type { StoreEnv } from './store'
 import { countValidation, pruneValidations } from './validations'
 import type { Counted, ValidationLimits } from './validations'
 
@@ -121,7 +123,8 @@ type AppEnv = Env &
   LibraryEnv &
   LyricsEnv &
   GenerationEnv &
-  ContactEnv & {
+  ContactEnv &
+  StoreEnv & {
     USER_DAILY_LIMIT: string
     NETWORK_DAILY_LIMIT: string
     SITE_DAILY_LIMIT: string
@@ -784,6 +787,9 @@ internal.post('/validations', async (c) => {
 app.route('/internal', internal)
 
 app.route('/api/fixer', fixer)
+
+// The backend's song storage (store.ts)
+app.route('/api/store', store)
 
 // The app's song generation calls, passed on to the generating service (generation.ts)
 app.route('/api/generation', generation)
