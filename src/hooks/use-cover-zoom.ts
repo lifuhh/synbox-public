@@ -1,12 +1,22 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
-const STORE = 'synbox:cover-zoom'
+import type { CoverFit } from '@/lib/cover-zoom'
+
+const STORE = 'synbox:cover-fit'
+const UNCHANGED: CoverFit = { x: 0, y: 0, zoom: 1 }
 
 const readStore = () => {
   try {
     const stored = z
-      .record(z.string(), z.number().min(1).max(2))
+      .record(
+        z.string(),
+        z.object({
+          x: z.number().min(-0.5).max(0.5),
+          y: z.number().min(-0.5).max(0.5),
+          zoom: z.number().min(1).max(2),
+        })
+      )
       .safeParse(JSON.parse(localStorage.getItem(STORE) ?? '{}'))
     return stored.success ? stored.data : {}
   } catch {
@@ -14,8 +24,8 @@ const readStore = () => {
   }
 }
 
-// Measured once per song and kept, so on later visits the picture is drawn zoomed from its first frame
-const known = new Map<string, number>(Object.entries(readStore()))
+// Measured once per picture and kept, so on later visits it is drawn zoomed from its first frame
+const known = new Map<string, CoverFit>(Object.entries(readStore()))
 const asked = new Set<string>()
 const listeners = new Set<() => void>()
 
@@ -28,15 +38,17 @@ const subscribe = (listener: () => void) => {
 
 // The pixel reading loads on demand, after the page: the first load carries only this store. A picture that
 // can't be read is not recorded, so the next visit asks again
-const measure = async (videoId: string) => {
+const measure = async (src: string) => {
   const { measureCover } = await import('@/lib/cover-zoom')
-  const zoom = await measureCover(videoId)
-  if (zoom === null) {
+  const fit = await measureCover(src)
+  if (fit === null) {
     return
   }
-  known.set(videoId, zoom)
+  known.set(src, fit)
   try {
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(known)))
+    // The store before this one, kept by song
+    localStorage.removeItem('synbox:cover-zoom')
   } catch {
     // Storage is full or blocked: the measurement still holds for this visit
   }
@@ -45,15 +57,15 @@ const measure = async (videoId: string) => {
   }
 }
 
-/** The scale at which a song's YouTube picture fills a 16:9 frame with no black bars (`lib/cover-zoom.ts`):
- *  1 until it is measured */
-export const useCoverZoom = (videoId: string): number => {
+/** How the picture at `src` fills a 16:9 frame with no black bars (`lib/cover-zoom.ts`): unchanged until it is
+ *  measured */
+export const useCoverFit = (src: string): CoverFit => {
   useEffect(() => {
-    if (!known.has(videoId) && !asked.has(videoId)) {
-      asked.add(videoId)
-      void measure(videoId)
+    if (!known.has(src) && !asked.has(src)) {
+      asked.add(src)
+      void measure(src)
     }
-  }, [videoId])
+  }, [src])
 
-  return useSyncExternalStore(subscribe, () => known.get(videoId) ?? 1)
+  return useSyncExternalStore(subscribe, () => known.get(src) ?? UNCHANGED)
 }
