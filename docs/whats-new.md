@@ -22,6 +22,7 @@ Listeners read what changed on the What's New page (`/whats-new`), from the prof
 - Five lines at most (`MAX_ITEMS` in `src/lib/whats-new/model.ts`; a sixth fails the build's tests).
 - `title`: Title Case, 2 to 4 words, what the release is about for a listener.
 - A release that only fixes and speeds things up gets the single line `Bug fixes and performance improvements` (`BUG_FIXES` in `src/lib/whats-new/model.ts`).
+- That line appears once a day. When an entry dated the ship day already has it, a fixes-only release needs no entry, and the undated entry ships without the line (dropped whole if it was nothing else): `shipEntries` in `model.ts`. Two entries of one day with the line fail the build's tests.
 
 ## An entry is a summary, not a list
 
