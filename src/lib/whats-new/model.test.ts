@@ -77,10 +77,11 @@ describe('parseEntries', () => {
   })
 })
 
+const news = (items: string[]) => ({ ...entry('news', null), items })
+const ids = (entries: { id: string }[]) => entries.map(({ id }) => id)
+
 describe('shipEntries', () => {
   const today = '2026-11-30'
-  const news = (items: string[]) => ({ ...entry('news', null), items })
-  const ids = (entries: { id: string }[]) => entries.map(({ id }) => id)
 
   test('the undated entry gets the ship date', () => {
     const shipped = shipEntries(
