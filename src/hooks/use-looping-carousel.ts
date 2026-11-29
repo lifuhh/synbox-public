@@ -1,12 +1,19 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
+import { mouseNotches } from '@/hooks/wheel-sideways'
 import {
-  easeOutCubic,
-  glideMs,
+  ADVANCE_MS,
+  focusOf,
+  glideAt,
   homeIndex,
+  planGlide,
+  readSwipes,
   releaseTarget,
   STEP_MS,
+  SWIPE_PAUSE_MS,
+  TRACKPAD_GLIDE,
 } from '@/lib/carousel-motion'
+import type { Glide } from '@/lib/carousel-motion'
 import { reducedMotion } from '@/lib/reduced-motion'
 
 // A finger moving less than this is a tap, not a drag
@@ -15,15 +22,21 @@ const DRAG_SLOP_PX = 6
 // STILL_MS before lifting releases at rest
 const VELOCITY_WINDOW_MS = 100
 const STILL_MS = 60
-// A native scroll (trackpad, wheel) has come to rest once no scroll event has fired for this long
+// A native scroll (keyboard focus moving along the row) has come to rest once no scroll event has fired for this long
 const SETTLE_MS = 150
 
-interface Glide {
+// Pixels in a wheel event's line, for a trackpad that reports lines
+const LINE_PX = 33
+// A frame that came later than this is the page stalling
+const STALL_MS = 34
+// Fractions of a notch that add up to one, give or take float noise
+const WHOLE_NOTCH = 0.999
+
+interface Gliding {
   fromX: number
   toX: number
   to: number
-  start: number
-  duration: number
+  path: Glide
   frame: number
 }
 
@@ -52,10 +65,13 @@ const onDragStart = (event: DragEvent) => {
 // Drives a scroll-snap row whose slides repeat `copies` times, so it can run on forever both ways.
 // The row rests in the middle copy: whenever it comes to rest elsewhere it jumps by whole copies, which
 // shows the same slides, so the jump can't be seen.
-// Trackpads, wheels and keyboard scrolling stay native. Touch and a mouse's drag are driven here: iOS gives
-// any scroller with snap points its fast deceleration, which stops a flick after about one slide, and a mouse
-// can't scroll a row by dragging at all. A release glides as far as the page itself would, then lands on the
-// slide nearest to that point.
+// Touch, a mouse's drag and a trackpad's sideways swipe are driven here: iOS gives any scroller with snap points its
+// fast deceleration, which stops a flick after about one slide; a mouse can't scroll a row by dragging at all; and
+// a native trackpad swipe is two motions, its momentum and then a snap (recorded 2026-11-29: it nearly stopped 60px
+// off centre, then was pulled in). A release glides about as far as its momentum would, in one motion that ends on a
+// slide. A wheel going up or down stays native.
+// How much a slide is in focus (its size, its brightness, its title's colour) is drawn from where the row is on
+// every frame, as --focus, so it moves exactly with the row: never on a clock of its own.
 // A finger is followed through touch events, not pointer events: iOS ends a finger's pointer events (pointercancel)
 // once a scroller under it starts panning with the finger gone up or down at all, which a real swipe always has
 // (WebKit › ScrollingTreeScrollingNodeDelegateIOS.mm and WKWebViewIOS.mm ›
@@ -68,24 +84,32 @@ const driveCarousel = (
   track: HTMLElement,
   count: number,
   copies: number,
-  onActive: (item: number) => void,
   onSettle: (item: number) => void
 ) => {
-  const slides = track.children
+  const slides = [...track.children].filter(
+    (slide) => slide instanceof HTMLElement
+  )
   // The scroll position that centres slide 0, and the distance from one slide to the next
   let base = 0
   let pitch = 1
   // The slide last seen at the centre, so a resize keeps it there even if the browser re-snapped first
   let centred = homeIndex(0, count, copies)
-  let glide: Glide | null = null
+  // Where the row was last put. The browser may keep scrollLeft to whole pixels
+  let rowX = 0
+  // The speed a glide last moved it at, px/ms, so one that takes over from it starts at that speed
+  let glideSpeed = 0
+  let glide: Gliding | null = null
   let drag: Drag | null = null
   let settleTimer = 0
+  // A trackpad's swipe under way: the slide it began on
+  let swipe: { from: number } | null = null
+  let swipeTimer = 0
   let suppressClick = false
   let lastSettled = 0
 
   const item = (index: number) => ((index % count) + count) % count
   const xOf = (index: number) => base + index * pitch
-  const position = () => (track.scrollLeft - base) / pitch
+  const position = () => (rowX - base) / pitch
   const nearest = () => (glide ? glide.to : Math.round(position()))
 
   const measure = () => {
@@ -100,12 +124,40 @@ const driveCarousel = (
     pitch = slides.length > 1 ? width + pixels(row.columnGap) : 1
   }
 
-  const jump = (x: number) => {
-    track.scrollLeft = x
+  // What each slide shows now, so a frame writes only to the slides that change
+  const shown = slides.map(() => ({ active: '', after: '', focus: '' }))
+  const paint = () => {
+    const at = position()
+    centred = Math.round(at)
+    for (const [index, slide] of slides.entries()) {
+      const last = shown[index]
+      const focus = focusOf(index, at).toFixed(4)
+      const after = String(index > at)
+      const active = String(index === centred)
+      if (focus !== last.focus) {
+        slide.style.setProperty('--focus', focus)
+      }
+      if (after !== last.after) {
+        slide.dataset.after = after
+      }
+      if (active !== last.active) {
+        slide.dataset.active = active
+      }
+      shown[index] = { active, after, focus }
+    }
   }
 
   const snap = (on: boolean) => {
     track.style.scrollSnapType = on ? '' : 'none'
+  }
+
+  // Whether the browser keeps the row to whole pixels. WebKit does, by cutting the fraction off: a row moving on by
+  // itself showed its last pixel 70ms after the rest (2026-11-29, the installed app's view), so it is rounded here
+  let wholePixels = false
+  const jump = (x: number) => {
+    rowX = x
+    track.scrollLeft = wholePixels ? Math.round(x) : x
+    paint()
   }
 
   // Move the row by whole copies so it rests in the middle one. Only called while nothing native is
@@ -116,7 +168,7 @@ const driveCarousel = (
     if (moved === 0) {
       return
     }
-    jump(track.scrollLeft + moved * pitch)
+    jump(rowX + moved * pitch)
     if (glide) {
       glide.fromX += moved * pitch
       glide.toX += moved * pitch
@@ -141,7 +193,7 @@ const driveCarousel = (
     }
   }
 
-  const glideTo = (to: number, duration: number) => {
+  const glideTo = (to: number, velocityPx: number, restMs = STEP_MS) => {
     stopGlide()
     const toX = xOf(to)
     if (reducedMotion()) {
@@ -151,22 +203,30 @@ const driveCarousel = (
       return
     }
     snap(false)
-    const current: Glide = {
-      duration,
+    const current: Gliding = {
       frame: 0,
-      fromX: track.scrollLeft,
-      start: performance.now(),
+      fromX: rowX,
+      path: planGlide(toX - rowX, velocityPx, restMs),
       to,
       toX,
     }
+    let lastFrame = performance.now()
+    let elapsed = 0
     const tick = (now: number) => {
-      const t = Math.min(1, (now - current.start) / current.duration)
-      jump(current.fromX + (current.toX - current.fromX) * easeOutCubic(t))
+      const fromLast = rowX
+      const frameMs = Math.max(0, now - lastFrame)
+      lastFrame = now
+      // After a stall the glide goes on from where it was: catching up showed as a jump
+      elapsed += Math.min(frameMs, STALL_MS)
+      const t = Math.min(1, elapsed / current.path.duration)
       if (t < 1) {
+        jump(current.fromX + glideAt(current.path, t))
+        glideSpeed = frameMs > 0 ? (rowX - fromLast) / frameMs : 0
         current.frame = requestAnimationFrame(tick)
         return
       }
       glide = null
+      jump(current.toX)
       snap(true)
       settle()
     }
@@ -174,26 +234,31 @@ const driveCarousel = (
     current.frame = requestAnimationFrame(tick)
   }
 
-  const step = (direction: 1 | -1) => {
+  const step = (direction: 1 | -1, restMs = STEP_MS) => {
+    swipe = null
     recentre()
-    glideTo(nearest() + direction, STEP_MS)
+    // Pressed again during a glide, the row goes on from the speed it has
+    glideTo(nearest() + direction, glide ? glideSpeed : 0, restMs)
   }
 
-  // On by one, unless someone is moving the row: the same glide as the arrows, one motion that ends on the slide.
+  // On by one, unless someone is moving the row: the arrows' glide, slower, one motion that ends on the slide.
   // Not the browser's smooth scroll: in this snapping row WebKit stopped it short and snapped the rest in a second
   // motion (2026-11-28, the installed app's view: 4 of 12 advances stopped 29px short)
   const advance = () => {
-    if (drag || glide) {
+    if (drag || glide || swipe) {
       return
     }
-    step(1)
+    step(1, ADVANCE_MS)
   }
 
   const onScroll = () => {
-    centred = Math.round(position())
-    onActive(item(centred))
+    // Moved by the browser (keyboard focus), not from here
+    if (Math.abs(track.scrollLeft - rowX) >= 1) {
+      rowX = track.scrollLeft
+      paint()
+    }
     window.clearTimeout(settleTimer)
-    if (!glide && !drag) {
+    if (!glide && !drag && !swipe) {
       settleTimer = window.setTimeout(settle, SETTLE_MS)
     }
   }
@@ -204,7 +269,9 @@ const driveCarousel = (
     }
     suppressClick = false
     window.clearTimeout(settleTimer)
-    const caught = glide !== null
+    const caught = glide !== null || swipe !== null
+    swipe = null
+    window.clearTimeout(swipeTimer)
     stopGlide()
     recentre()
     drag = {
@@ -212,7 +279,7 @@ const driveCarousel = (
       from: Math.round(position()),
       id,
       samples: [],
-      startScroll: track.scrollLeft,
+      startScroll: rowX,
       startX: x,
       startY: y,
       touch,
@@ -236,7 +303,7 @@ const driveCarousel = (
       }
       current.dragging = true
       current.startX = x
-      current.startScroll = track.scrollLeft
+      current.startScroll = rowX
       snap(false)
     }
     jump(current.startScroll - (x - current.startX))
@@ -277,7 +344,76 @@ const driveCarousel = (
       position: position(),
       velocity: velocityPx / pitch,
     })
-    glideTo(to, glideMs(xOf(to) - track.scrollLeft, velocityPx))
+    glideTo(to, velocityPx)
+  }
+
+  const endSwipe = (velocityPx: number) => {
+    window.clearTimeout(swipeTimer)
+    if (!swipe) {
+      return
+    }
+    const { from } = swipe
+    swipe = null
+    const to = releaseTarget({
+      from,
+      glide: TRACKPAD_GLIDE,
+      maxTravel: Math.max(0, ((copies - 1) / 2) * count - 1),
+      momentum: !reducedMotion(),
+      position: position(),
+      velocity: velocityPx / pitch,
+    })
+    glideTo(to, velocityPx)
+  }
+
+  const readSwipe = readSwipes()
+  // Notches of a mouse's wheel turned sideways (Shift held) since the last step
+  let notches = 0
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.metaKey) {
+      return
+    }
+    // deltaMode before any delta: Firefox reports a line-based wheel in pixels once a delta is read first
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : LINE_PX
+    const dx = event.deltaX * unit
+    const legacy = event as WheelEvent & { wheelDeltaX?: number }
+    const turned = mouseNotches({
+      deltaMode: event.deltaMode,
+      deltaY: event.deltaX,
+      wheelDeltaY: legacy.wheelDeltaX,
+    })
+    if (dx !== 0 && event.deltaY === 0 && turned > 0) {
+      event.preventDefault()
+      notches += turned
+      if (notches >= WHOLE_NOTCH) {
+        notches = 0
+        step(dx > 0 ? 1 : -1)
+      }
+      return
+    }
+    const read = readSwipe(event.timeStamp, dx, event.deltaY * unit)
+    if (read.kind === 'pass') {
+      return
+    }
+    event.preventDefault()
+    if (read.kind === 'coast' || drag) {
+      return
+    }
+    if (swipe === null) {
+      window.clearTimeout(settleTimer)
+      stopGlide()
+      recentre()
+      snap(false)
+      swipe = { from: Math.round(position()) }
+    }
+    jump(rowX + dx)
+    window.clearTimeout(swipeTimer)
+    if (read.kind === 'release') {
+      endSwipe(read.velocity)
+      return
+    }
+    swipeTimer = window.setTimeout(() => {
+      endSwipe(0)
+    }, SWIPE_PAUSE_MS)
   }
 
   // A mouse or a pen; a finger comes through the touch events below
@@ -372,18 +508,24 @@ const driveCarousel = (
   const observer = new ResizeObserver(() => {
     const index = glide ? glide.to : centred
     stopGlide()
+    swipe = null
+    window.clearTimeout(swipeTimer)
     measure()
     jump(xOf(index))
     snap(true)
-    // A jump to where the row already is fires no scroll event
-    centred = index
-    onActive(item(index))
   })
 
   measure()
+  snap(false)
+  track.scrollLeft = Math.floor(track.scrollWidth / 2) + 0.75
+  wholePixels = Number.isInteger(track.scrollLeft)
+  snap(true)
   jump(xOf(homeIndex(0, count, copies)))
   observer.observe(track)
   track.addEventListener('scroll', onScroll, { passive: true })
+  // Not passive: a sideways swipe is taken from the browser. An up-or-down one is left to it at its first event,
+  // after which the browser scrolls the page without waiting for this
+  track.addEventListener('wheel', onWheel, { passive: false })
   track.addEventListener('pointerdown', onPointerDown)
   track.addEventListener('pointermove', onPointerMove)
   track.addEventListener('pointerup', onPointerUp)
@@ -398,8 +540,10 @@ const driveCarousel = (
   const stop = () => {
     stopGlide()
     window.clearTimeout(settleTimer)
+    window.clearTimeout(swipeTimer)
     observer.disconnect()
     track.removeEventListener('scroll', onScroll)
+    track.removeEventListener('wheel', onWheel)
     track.removeEventListener('pointerdown', onPointerDown)
     track.removeEventListener('pointermove', onPointerMove)
     track.removeEventListener('pointerup', onPointerUp)
@@ -420,8 +564,6 @@ export const useLoopingCarousel = (
   count: number,
   copies: number
 ) => {
-  // The slide nearest the centre, as an index into the list (the same for every copy of it)
-  const [active, setActive] = useState(0)
   // The slide the row last came to rest on; null until it first moves, so nothing is announced on load
   const [settled, setSettled] = useState<number | null>(null)
   const stepRef = useRef<((direction: 1 | -1) => void) | null>(null)
@@ -429,7 +571,7 @@ export const useLoopingCarousel = (
 
   useLayoutEffect(() => {
     const run = (row: HTMLElement) => {
-      const carousel = driveCarousel(row, count, copies, setActive, setSettled)
+      const carousel = driveCarousel(row, count, copies, setSettled)
       stepRef.current = carousel.step
       advanceRef.current = carousel.advance
       return () => {
@@ -449,5 +591,5 @@ export const useLoopingCarousel = (
     advanceRef.current?.()
   }, [])
 
-  return { active, advance, settled, step }
+  return { advance, settled, step }
 }
