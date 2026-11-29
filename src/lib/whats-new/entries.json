@@ -1,5 +1,11 @@
 [
   {
+    "id": "fixes-2026-11-29",
+    "date": null,
+    "title": "Fixes",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "fixes-menus-one-at-a-time",
     "date": "2026-11-28",
     "title": "Small Fixes",
