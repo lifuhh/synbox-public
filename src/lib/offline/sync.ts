@@ -4,7 +4,6 @@ import { createStore, del, get, set, values } from 'idb-keyval'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 
-import { getGallerySongs } from '@/lib/appwrite/api'
 import { fetchMySongs, useMe } from '@/lib/auth'
 import { karaokeMatchesLyrics } from '@/lib/karaoke'
 import { favoritesAtom, historyAtom } from '@/lib/library/store'
@@ -13,6 +12,7 @@ import type { LyricsRow } from '@/lib/lyrics-api'
 import { parseLyricsDocument } from '@/lib/lyrics-document'
 import { useOnline } from '@/lib/pwa'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
+import { getGallerySongs } from '@/lib/song-info'
 import { getKaraoke } from '@/lib/synbox-flask/api'
 import type { KaraokeDoc } from '@/types'
 
@@ -46,7 +46,7 @@ const SYNCED_AT_KEY = 'offlineSyncedAt'
 const SYNC_DELAY_MS = 5000
 // Songs fetched per request: a lyrics row is tens of kilobytes
 const CHUNK = 10
-// Appwrite takes 100 ids in one equal(); every song is asked under two encodings
+// The most ids the Worker takes in one request
 const DATES_CHUNK = 50
 
 const readJson = (key: string): unknown => {

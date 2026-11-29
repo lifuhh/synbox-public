@@ -7,7 +7,7 @@ import {
 
 // What a /v/ link's video is to Synbox. A song is in the library when its lyrics row exists (the backend's test,
 // services/discovery/library.py); the player reads that row anyway, so asking costs nothing, and the library
-// list answers first when it is already loaded. A lyrics read that fails (offline, Appwrite down) can't tell, and
+// list answers first when it is already loaded. A lyrics read that fails (offline, the Worker down) can't tell, and
 // the page plays as it always has: the auth Worker refuses the listen of a video it can't find.
 // A video outside the library that is in YouTube's Top 100 Japan (the home page's chart, read only for these) is a
 // chart song: it plays, with Generate Lyrics, and nothing about it is kept until it is generated

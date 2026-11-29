@@ -29,7 +29,7 @@ const SECTIONS: LegalSection[] = [
   },
   {
     items: [
-      'Accounts and libraries: Cloudflare. Songs and lyrics: Appwrite. The site: Netlify.',
+      'Accounts, libraries, songs and lyrics: Cloudflare. The site: Netlify.',
       'Lyrics are made on Google Cloud, which gets your account id only. Making them sends the song’s audio and text, never your data, to AI services (OpenAI, ElevenLabs).',
       'Error reports: Sentry, with a short screen recording that hides all text and media.',
       'This data may be processed outside your country. The admin sees accounts and their activity, to manage limits and stop abuse.',
