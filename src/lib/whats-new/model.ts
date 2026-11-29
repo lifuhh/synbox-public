@@ -27,8 +27,11 @@ export type WhatsNewEntry = z.infer<typeof entrySchema>
 export const MAX_ITEMS = 5
 const MAX_ITEMS_SINCE = '2026-11-16'
 
+// The fixes line is news once a day: releases on the same day share it. Entries from before the rule keep theirs
+const ONE_FIXES_LINE_SINCE = '2026-11-29'
+
 // The entries as written, checked once: unique ids, newest first, at most one undated (the one shipping next) and
-// only at the top, and no entry longer than a summary. Throws on a malformed file, so a bad entry fails the
+// only at the top, no entry longer than a summary, and the fixes line once a day. Throws on a malformed file, so a bad entry fails the
 // build's tests rather than the page
 export const parseEntries = (raw: unknown): WhatsNewEntry[] => {
   const parsed = z.array(entrySchema).safeParse(raw)
@@ -41,7 +44,20 @@ export const parseEntries = (raw: unknown): WhatsNewEntry[] => {
   if (new Set(entries.map((entry) => entry.id)).size !== entries.length) {
     throw new Error('whats-new entries.json: ids must be unique')
   }
+  const fixesDays = new Set<string>()
   for (const [index, entry] of entries.entries()) {
+    if (
+      entry.date !== null &&
+      entry.date >= ONE_FIXES_LINE_SINCE &&
+      entry.items.includes(BUG_FIXES)
+    ) {
+      if (fixesDays.has(entry.date)) {
+        throw new Error(
+          `whats-new entries.json: "${BUG_FIXES}" is there twice for ${entry.date}; once a day (docs/whats-new.md)`
+        )
+      }
+      fixesDays.add(entry.date)
+    }
     if (
       (entry.date === null || entry.date >= MAX_ITEMS_SINCE) &&
       entry.items.length > MAX_ITEMS
@@ -66,6 +82,26 @@ export const parseEntries = (raw: unknown): WhatsNewEntry[] => {
     }
   }
   return entries
+}
+
+// The entries as a release on `date` ships them: the undated one gets the date. When the day already has the fixes
+// line, the undated entry drops its own, and an entry that was nothing else is dropped whole: listeners aren't told
+// the same thing twice in a day
+export const shipEntries = (
+  entries: readonly WhatsNewEntry[],
+  date: string
+): WhatsNewEntry[] => {
+  const [next, ...shipped] = entries
+  if (next?.date !== null) {
+    return [...entries]
+  }
+  const told = shipped.some(
+    (entry) => entry.date === date && entry.items.includes(BUG_FIXES)
+  )
+  const items = told
+    ? next.items.filter((item) => item !== BUG_FIXES)
+    : next.items
+  return items.length === 0 ? shipped : [{ ...next, date, items }, ...shipped]
 }
 
 // Whether the newest entry is news: to an account back on Synbox, its session confirmed on this load, that hasn't

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test'
 
 import raw from './entries.json'
-import { parseEntries, recentCount, whatsNewUnread } from './model'
+import { parseEntries, recentCount, shipEntries, whatsNewUnread } from './model'
 
 describe('recentCount', () => {
   const ids = ['d', 'c', 'b', 'a']
@@ -55,6 +55,18 @@ describe('parseEntries', () => {
     expect(parseEntries([long('2026-10-30')])).toHaveLength(1)
   })
 
+  test('the fixes line is there once a day, older days keep theirs', () => {
+    expect(() =>
+      parseEntries([entry('b', '2026-11-30'), entry('a', '2026-11-30')])
+    ).toThrow(/once a day/u)
+    expect(
+      parseEntries([entry('b', '2026-12-01'), entry('a', '2026-11-30')])
+    ).toHaveLength(2)
+    expect(
+      parseEntries([entry('b', '2026-11-27'), entry('a', '2026-11-27')])
+    ).toHaveLength(2)
+  })
+
   test('only the newest entry may wait for its ship date', () => {
     expect(() =>
       parseEntries([entry('b', '2026-11-12'), entry('a', null)])
@@ -62,5 +74,45 @@ describe('parseEntries', () => {
     expect(() =>
       parseEntries([entry('a', '2026-10-30'), entry('b', '2026-11-12')])
     ).toThrow(/newest first/u)
+  })
+})
+
+const news = (items: string[]) => ({ ...entry('news', null), items })
+const ids = (entries: { id: string }[]) => entries.map(({ id }) => id)
+
+describe('shipEntries', () => {
+  const today = '2026-11-30'
+
+  test('the undated entry gets the ship date', () => {
+    const shipped = shipEntries(
+      [entry('b', null), entry('a', '2026-11-29')],
+      today
+    )
+    expect(ids(shipped)).toEqual(['b', 'a'])
+    expect(shipped[0].date).toBe(today)
+  })
+
+  test('a second fixes notice on one day is not published', () => {
+    const shipped = shipEntries([entry('b', null), entry('a', today)], today)
+    expect(ids(shipped)).toEqual(['a'])
+  })
+
+  test('news ships without the fixes line the day already has', () => {
+    const [first] = shipEntries(
+      [
+        news(['Playback Speed', 'Bug fixes and performance improvements']),
+        entry('a', today),
+      ],
+      today
+    )
+    expect(first.items).toEqual(['Playback Speed'])
+  })
+
+  test('news earlier in the day without the fixes line does not hold it back', () => {
+    const shipped = shipEntries(
+      [entry('b', null), { ...news(['Playback Speed']), date: today }],
+      today
+    )
+    expect(ids(shipped)).toEqual(['b', 'news'])
   })
 })
