@@ -1,5 +1,11 @@
 [
   {
+    "id": "fixes-recommendations-line-up",
+    "date": null,
+    "title": "Small Fixes",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "smoother-recommendations",
     "date": "2026-11-30",
     "title": "Smoother Recommendations",

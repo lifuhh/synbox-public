@@ -688,18 +688,20 @@
 /* A slide of the landing carousel. --focus is how much it is the centred one, 1 to 0 a slide away, written on every
    frame the row moves (useLoopingCarousel): size, brightness and the title's colour all follow it, so they keep in
    step with the row and with the slide beside it. Nothing here has a transition: it would trail the row.
-   Out of focus a slide is a fifth smaller, shrunk towards the centred one (those before it from their right edge,
+   Out of focus a slide is 88% the size, shrunk towards the centred one (those before it from their right edge,
    those after it from their left), so the gap beside the centred slide stays the row's and a phone still shows the
-   neighbours' edges */
+   neighbours' edges. It shrinks about its picture's middle (half the height of a 16:9 picture as wide as the
+   slide), not the card's, so every picture in the row shares one centre line */
 @utility carousel-slide {
   --focus: 0;
-  transform-origin: right;
+  --picture-middle: calc(var(--slide) * 9 / 32);
+  transform-origin: right var(--picture-middle);
 
   &[data-after='true'] {
-    transform-origin: left;
+    transform-origin: left var(--picture-middle);
   }
   @media (prefers-reduced-motion: no-preference) {
-    scale: calc(0.8 + 0.2 * var(--focus));
+    scale: calc(0.88 + 0.12 * var(--focus));
   }
 }
 @utility carousel-picture {
