@@ -1,5 +1,11 @@
 [
   {
+    "id": "fixes-sign-in-early-tap",
+    "date": null,
+    "title": "Small Fixes",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "fixes-recommendations-line-up",
     "date": "2026-12-01",
     "title": "Small Fixes",
