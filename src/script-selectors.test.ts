@@ -22,7 +22,7 @@ test('scripts select without :has()', () => {
     )
     .flatMap((entry) => {
       const file = path.join(entry.parentPath, entry.name)
-      const text = readFileSync(file, 'utf-8').replace(COMMENTS, '')
+      const text = readFileSync(file, 'utf-8').replaceAll(COMMENTS, '')
       return [...text.matchAll(HAS)].map(() => path.relative(SRC, file))
     })
   expect(found).toEqual([])

@@ -28,7 +28,7 @@ export const parseFurigana = (annotated: string): RubySegment[] => {
   for (const match of annotated.matchAll(KANJI_READING)) {
     pushText(
       segments,
-      annotated.slice(cursor, match.index).replace(STRAY_BRACKETS, '')
+      annotated.slice(cursor, match.index).replaceAll(STRAY_BRACKETS, '')
     )
     segments.push({
       base: match.groups?.base ?? '',
@@ -36,7 +36,7 @@ export const parseFurigana = (annotated: string): RubySegment[] => {
     })
     cursor = match.index + match[0].length
   }
-  pushText(segments, annotated.slice(cursor).replace(STRAY_BRACKETS, ''))
+  pushText(segments, annotated.slice(cursor).replaceAll(STRAY_BRACKETS, ''))
   return segments
 }
 

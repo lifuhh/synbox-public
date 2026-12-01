@@ -52,7 +52,7 @@ const base64url = (bytes: Uint8Array) =>
   btoa(String.fromCodePoint(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
-    .replace(/=+$/u, '')
+    .replace(/[=]+$/u, '')
 
 const encodeJson = (value: object) =>
   base64url(new TextEncoder().encode(JSON.stringify(value)))
