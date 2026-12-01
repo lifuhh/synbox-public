@@ -133,9 +133,29 @@ export const appJustUpdated = isNewBuild()
 // (lib/whats-new › whatsNewUnread); someone new isn't told
 export const returningVisitor = previousBuild !== null
 
+// Whether a later deploy replaced this page's build: its own entry script, deleted with the rest of the build, is
+// asked for again past every cache. False when the answer never comes (offline, or the page is on its way out)
+const buildGone = async () => {
+  const entry = document.querySelector<HTMLScriptElement>(
+    'script[type="module"][src]'
+  )
+  if (entry === null) {
+    return false
+  }
+  try {
+    const answer = await fetch(entry.src, { cache: 'no-store', method: 'HEAD' })
+    return answer.status === 404
+  } catch {
+    return false
+  }
+}
+
 // A page from one deploy asks for a part it hasn't loaded yet (a route opened for the first time) after a later
 // deploy deleted it. Loading the page again gets the current deploy. Once a minute at most, so a part that is
-// really missing shows its error instead of reloading forever
+// really missing shows its error instead of reloading forever.
+// A part fails to load the same way when the page leaves while it is still coming in (Sign In on its way to
+// Google, a link out, Back): the browser cancels it, and WebKit says so before any sign that the page is leaving.
+// A reload then would cancel the way out, so the page reloads only once its build is known to be gone
 const CHUNK_RELOAD_KEY = 'synboxChunkReload'
 const CHUNK_RELOAD_MS = 60 * 1000
 window.addEventListener('vite:preloadError', (event) => {
@@ -144,12 +164,16 @@ window.addEventListener('vite:preloadError', (event) => {
     if (Date.now() - last < CHUNK_RELOAD_MS) {
       return
     }
-    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
   } catch {
     return
   }
   event.preventDefault()
-  window.location.reload()
+  void (async () => {
+    if (await buildGone()) {
+      sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+      window.location.reload()
+    }
+  })()
 })
 
 // Earlier workers kept pages in this cache; nothing reads it any more
