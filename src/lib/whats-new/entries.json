@@ -1,7 +1,7 @@
 [
   {
     "id": "fixes-sign-in-early-tap",
-    "date": null,
+    "date": "2026-12-02",
     "title": "Small Fixes",
     "items": ["Bug fixes and performance improvements"]
   },
