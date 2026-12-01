@@ -70,10 +70,8 @@ const twoLines = async (page: Page) => {
         undefined,
         { polling: 100, timeout: 1000 }
       )
-      .then(
-        () => true,
-        () => false
-      )
+      .then(() => true)
+      .catch(() => false)
   for (let skips = 0; skips < 5; skips += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- one look, then a press
     if (await shown()) {

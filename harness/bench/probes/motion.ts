@@ -1267,17 +1267,16 @@ export const motionAudit =
     )
     try {
       return await Promise.race([
-        runMotion(morph, surface, ctx.origin, ctx.artifactDir, minFlights).then(
-          (sample) => ({ errors: [], samples: [sample] }),
-          (error: unknown) => ({
+        runMotion(morph, surface, ctx.origin, ctx.artifactDir, minFlights)
+          .then((sample) => ({ errors: [], samples: [sample] }))
+          .catch((error: unknown) => ({
             errors: [
               (error instanceof Error ? error.message : String(error)).split(
                 '\n'
               )[0] ?? '',
             ],
             samples: [],
-          })
-        ),
+          })),
         stuck,
       ])
     } finally {

@@ -1087,17 +1087,16 @@ export const navMotionAudit = async (
   )
   try {
     return await Promise.race([
-      navRun(ctx.origin, ctx.artifactDir).then(
-        (sample) => ({ errors: [], samples: [sample] }),
-        (error: unknown) => ({
+      navRun(ctx.origin, ctx.artifactDir)
+        .then((sample) => ({ errors: [], samples: [sample] }))
+        .catch((error: unknown) => ({
           errors: [
             (error instanceof Error ? error.message : String(error)).split(
               '\n'
             )[0],
           ],
           samples: [],
-        })
-      ),
+        })),
       stuck,
     ])
   } finally {

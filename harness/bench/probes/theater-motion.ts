@@ -721,7 +721,7 @@ export const theaterRun = async (
     await page.evaluate(() => {
       const frame = document.querySelector('[data-stage-video] iframe')
       if (!(frame instanceof HTMLIFrameElement)) {
-        throw new Error('no YouTube iframe')
+        throw new TypeError('no YouTube iframe')
       }
       frame.dataset.theaterProbe = ''
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
@@ -870,17 +870,16 @@ export const theaterMotionAudit = async (
   )
   try {
     return await Promise.race([
-      theaterRun(`${ctx.origin}/v/${PLAYER_SONG}`, ctx.artifactDir).then(
-        (sample) => ({ errors: [], samples: [sample] }),
-        (error: unknown) => ({
+      theaterRun(`${ctx.origin}/v/${PLAYER_SONG}`, ctx.artifactDir)
+        .then((sample) => ({ errors: [], samples: [sample] }))
+        .catch((error: unknown) => ({
           errors: [
             (error instanceof Error ? error.message : String(error)).split(
               '\n'
             )[0],
           ],
           samples: [],
-        })
-      ),
+        })),
       stuck,
     ])
   } finally {
