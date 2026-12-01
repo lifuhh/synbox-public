@@ -153,10 +153,8 @@ const mouseRun = async (
       .locator('[role=dialog]')
       .first()
       .waitFor({ timeout: 3000 })
-      .then(
-        () => true,
-        () => false
-      ))
+      .then(() => true)
+      .catch(() => false))
   )
   await page.keyboard.press('Escape')
 
@@ -270,10 +268,8 @@ const touchRun = async (
     .locator('[role=menu]')
     .first()
     .waitFor({ timeout: 3000 })
-    .then(
-      () => true,
-      () => false
-    )
+    .then(() => true)
+    .catch(() => false)
   values.menuTapFails = Number(!opened)
   if (opened) {
     await page.locator('[role=menu] [role=menuitem]').first().tap()

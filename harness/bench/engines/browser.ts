@@ -573,7 +573,7 @@ export const open = async (
               if (value.includes('safe-area-inset')) {
                 style.setProperty(
                   name,
-                  value.replace(
+                  value.replaceAll(
                     env,
                     (_, side: keyof typeof inset) => `${inset[side]}px`
                   ),

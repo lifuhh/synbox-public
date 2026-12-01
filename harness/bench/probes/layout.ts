@@ -824,10 +824,8 @@ export const tapControlsUp = async (
       null,
       { polling: 100, timeout: 5000 }
     )
-    .then(
-      () => true,
-      () => false
-    )
+    .then(() => true)
+    .catch(() => false)
   if (hidden) {
     await page.touchscreen.tap(at.x, at.y)
   }
