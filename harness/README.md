@@ -168,7 +168,7 @@ Each flow runs in all views (web, PWA portrait, PWA landscape; the views side by
 | `chart-song` | `/v/<chart id>` plays; the watch page shows "No Lyrics Yet"; Generate Lyrics sends `/generation-check` `{id, kind: "new"}` (answered yes), then `/validate` for that id (answered with the backend's error line), and the app shows that stop; no listen |
 | `not-a-song` | `/v/<id>` says "Not on Synbox", holds no YouTube iframe after 3 s, and writes nothing (Sentry's session pings aside) |
 | `reader-versions` | `/lyrics/<id>` shows at least 5 lines and asks the lookup service for karaoke timing; `/v/<id>/versions` shows a guest the 403 page, and that service refuses a guest the versions list (401 or 403; asked on deployed copies only) |
-| `sign-in` | `/api/me` answers 200 with no user; Sign In sends `/api/auth/sign-in/social` with `provider: google` (answered) and the page goes to accounts.google.com (answered with a blank page) |
+| `sign-in` | `/api/me` answers 200 with no user; Sign In, pressed while the page's later script parts are held back (so the page leaves mid-load, which WebKit answers by failing those imports), sends `/api/auth/sign-in/social` with `provider: google` (answered) and the page goes to accounts.google.com (answered with a blank page) |
 | `security-headers` | `/` and `/v/<id>` carry every header in `netlify/security-headers.ts` as written; HSTS needs only its directives, since Netlify sends its own (with `preload`) on `*.netlify.app` |
 | `csp` | no `securitypolicyviolation` event and no CSP console message from the site's own documents, in any flow or view |
 | `no-writes` | no write reached Synbox's services unanswered |
