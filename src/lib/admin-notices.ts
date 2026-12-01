@@ -59,16 +59,14 @@ export const useMarkNoticesSeen = () => {
       })
     },
     onMutate: () => {
-      queryClient.setQueryData<Notices>(
-        [QUERY_KEYS.GET_ADMIN_NOTICES],
-        (old) =>
-          old === undefined
-            ? old
-            : {
-                ...old,
-                notices: old.notices.map((n) => ({ ...n, unread: false })),
-                unread: 0,
-              }
+      queryClient.setQueryData<Notices>([QUERY_KEYS.GET_ADMIN_NOTICES], (old) =>
+        old === undefined
+          ? old
+          : {
+              ...old,
+              notices: old.notices.map((n) => ({ ...n, unread: false })),
+              unread: 0,
+            }
       )
     },
   })

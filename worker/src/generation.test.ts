@@ -13,7 +13,7 @@ const base64url = (bytes: Uint8Array) =>
   btoa(String.fromCodePoint(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
-    .replace(/=+$/u, '')
+    .replace(/[=]+$/u, '')
 const fromBase64url = (text: string) =>
   Uint8Array.from(
     atob(text.replaceAll('-', '+').replaceAll('_', '/')),

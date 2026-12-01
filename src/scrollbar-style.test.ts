@@ -26,7 +26,7 @@ test('scrollbars are styled in one place', () => {
       const file = path.join(entry.parentPath, entry.name)
       const text = readFileSync(file, 'utf-8')
         .replace(SHARED, '')
-        .replace(COMMENTS, '')
+        .replaceAll(COMMENTS, '')
       return [...text.matchAll(LOOK)].map(
         (match) => `${path.relative(SRC, file)}: ${match[0]}`
       )

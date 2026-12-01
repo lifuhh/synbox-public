@@ -65,7 +65,7 @@ const isMash = (letters: string) => {
 // A message nobody could act on: under 2 letters once links are taken out, one letter repeated (aaaa), or keyboard
 // mash and test words. Kept narrow on purpose: "wrong", "out of sync" and "歌詞ずれ" are real reports
 export const isUninformative = (message: string) => {
-  const letters = (message.replace(URL, ' ').match(LETTER) ?? [])
+  const letters = (message.replaceAll(URL, ' ').match(LETTER) ?? [])
     .join('')
     .toLowerCase()
   return letters.length < 2 || isMash(letters)

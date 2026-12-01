@@ -56,17 +56,17 @@ export const checkVideo = async (
   videoId: string
 ): Promise<{ refusal: Refusal | null; title: string | null }> => {
   const [facts, plays] = await Promise.all([
-    getVideoFacts(videoId).then(
-      (found) =>
+    getVideoFacts(videoId)
+      .then((found) =>
         found === null
           ? null
           : {
               seconds:
                 found.duration === null ? null : isoSeconds(found.duration),
               title: found.title,
-            },
-      (): 'unknown' => 'unknown'
-    ),
+            }
+      )
+      .catch((): 'unknown' => 'unknown'),
     playsOutsideYouTube(videoId, AbortSignal.timeout(EMBED_CHECK_MS)),
   ])
   return {
