@@ -31,8 +31,8 @@ const ADVANCES_PER_VISIT = 3
 const SPLIT_FRAMES = 3
 // Movement below this between two frames is no movement
 const MOVE_PX = 0.25
-// A slide's brightness (0.4 to 1) or size (0.8 to 1) this far from what its place calls for is out of step with the
-// row: the row is read in whole pixels, which is under 0.002 of either
+// A slide's brightness (0.4 to 1) or size (its out-of-focus size to 1) this far from what its place calls for is out
+// of step with the row: the row is read in whole pixels, which is under 0.002 of either
 const FOCUS_OFF = 0.02
 // A slide's centre this far from the row's is off centre to the eye
 const OFF_PX = 1
@@ -80,6 +80,16 @@ const recordAdvance = async ({
   )
   const pitch =
     slides.length > 1 ? slides[1].offsetLeft - slides[0].offsetLeft : 0
+  // An out-of-focus slide's drawn size against its laid-out one, read off a slide two or more from the centre before
+  // the row moves: the app's own figure (globals.css › carousel-slide), so retuning it there changes nothing here
+  const restMiddle = track.scrollLeft + track.clientWidth / 2
+  const far = [...slides].find(
+    (slide) =>
+      Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - restMiddle) >
+      pitch * 2
+  )
+  const sideSize =
+    far === undefined ? 1 : far.getBoundingClientRect().width / far.offsetWidth
   const sample = (t: number): Frame => {
     const middle = track.scrollLeft + track.clientWidth / 2
     let off = Number.POSITIVE_INFINITY
@@ -98,7 +108,7 @@ const recordAdvance = async ({
         focusOff = Math.max(
           focusOff,
           Math.abs(light - (0.4 + 0.6 * focus)),
-          Math.abs(size - (0.8 + 0.2 * focus))
+          Math.abs(size - (sideSize + (1 - sideSize) * focus))
         )
       }
     }

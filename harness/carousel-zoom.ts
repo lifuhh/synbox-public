@@ -57,6 +57,7 @@ const PARALLEL = 3
 //   lets the extra slides beside it take the eye, the look reported from low zoom
 // - centre:side size off the reference's by more than 2% (the side scale is a CSS proportion; a px-based one drifts)
 // - the two centre-to-side gaps unequal by more than 1px
+// - a side picture's vertical centre more than 1px off the centred picture's: the row's pictures share one centre line
 // - gap ÷ slide outside 0.5×-2.5× the reference's: slides that touch, or float apart
 // - a neighbour showing less than 16px, too little to read as a peek (the phone views show 23-26px under a 32px
 //   fade, which reads fine)
@@ -72,6 +73,7 @@ const TALL_MAX = 0.8
 const SHORT_MIN = 0.5
 const CROWD_PX = 16
 const PEEK_MIN_PX = 16
+const CENTRE_LINE_PX = 1
 
 const { values: flags } = parseArgs({
   options: {
@@ -153,6 +155,8 @@ interface Measure {
   ratio: number
   gapL: number
   gapR: number
+  /** The side picture farther off the centred picture's vertical centre: its centre minus the centred one's */
+  centreLine: number
   fade: number
   peekL: number
   peekR: number
@@ -237,6 +241,7 @@ const facts = async (page: Page) =>
 const round = (n: number) => Math.round(n * 10) / 10
 const ratio = (n: number) => Math.round(n * 1000) / 1000
 const centreX = (b: Box) => b.left + b.width / 2
+const centreY = (b: Box) => b.top + b.height / 2
 const overlaps = (a: Box, b: Box) =>
   a.left < b.right - 0.5 &&
   b.left < a.right - 0.5 &&
@@ -293,12 +298,14 @@ const measurePage = async (page: Page): Promise<Measure> => {
     charts.top < section.bottom &&
     charts.left >= section.right - 1
   const lastArrow = buttons.at(-1)
+  const [offL, offR] = [l, r].map((b) => centreY(b) - centreY(c))
   return {
     arrows: arrowState(buttons, heading, charts),
     arrowsToCharts:
       beside && lastArrow !== undefined
         ? round(charts.left - lastArrow.right)
         : null,
+    centreLine: round(Math.abs(offL) > Math.abs(offR) ? offL : offR),
     extra: pics.filter((b, i) => Math.abs(i - ci) > 1 && shown(b) > f.fade)
       .length,
     fade: round(f.fade),
@@ -520,6 +527,9 @@ const judge = (rows: Row[]) => {
     if (Math.abs(m.gapL - m.gapR) > 1) {
       f.push(`gaps ${m.gapL}/${m.gapR}`)
     }
+    if (Math.abs(m.centreLine) > CENTRE_LINE_PX) {
+      f.push(`side pictures ${m.centreLine}px off the centre line`)
+    }
     if (Math.min(m.peekL, m.peekR) < PEEK_MIN_PX) {
       f.push(`peek ${Math.min(m.peekL, m.peekR)}px`)
     }
@@ -557,6 +567,7 @@ const COLUMNS = [
   'side',
   'c:s',
   'gaps',
+  'off line',
   'peek L/R',
   'extra',
   'row/vh',
@@ -578,6 +589,7 @@ const cells = (row: Row): string[] => {
     String(m.sideW),
     String(m.ratio),
     `${m.gapL}/${m.gapR}`,
+    String(m.centreLine),
     `${m.peekL}/${m.peekR}`,
     String(m.extra),
     pct(m.rowShare),
@@ -643,7 +655,7 @@ const caption = (row: Row) => {
   if (m === null) {
     return escape(row.flags.join('; '))
   }
-  const base = `centre ${m.slideW}px (${pct(m.share)} of row) · gaps ${m.gapL}/${m.gapR} · peeks ${m.peekL}/${m.peekR} · ${m.extra} extra · row ${pct(m.rowShare)} of height`
+  const base = `centre ${m.slideW}px (${pct(m.share)} of row) · gaps ${m.gapL}/${m.gapR} · side pictures ${m.centreLine}px off the centre line · peeks ${m.peekL}/${m.peekR} · ${m.extra} extra · row ${pct(m.rowShare)} of height`
   return `${escape(base)}${row.flags.length > 0 ? `<br><span class="bad">${escape(row.flags.join('; '))}</span>` : ''}`
 }
 
