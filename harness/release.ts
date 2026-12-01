@@ -156,6 +156,8 @@ const stagingWorktree = (): string => {
     git('worktree', 'add', '--quiet', '--detach', dir, `origin/${STAGING}`)
   }
   run('bun', ['install', '--frozen-lockfile'], dir)
+  // The Worker's packages too, as `wt.ts start` does: lint reads worker/tsconfig.json, whose types come from them
+  run('bun', ['install', '--frozen-lockfile'], path.join(dir, 'worker'))
   return dir
 }
 
