@@ -803,7 +803,22 @@ const readerVersions = async (ctx: FlowContext): Promise<string> => {
   return `${song.id}: reader ${lines} lines; versions as a guest: 403 page, lookup service's list ${refused}`
 }
 
-const signIn = async (ctx: FlowContext): Promise<string> => {
+// The scripts a page's own HTML names (its entry and what that imports at once): the page can't start without them.
+// Every other script is a part it asks for later
+const eagerScripts = async (url: string): Promise<Set<string>> => {
+  const response = await fetch(url)
+  const html = await response.text()
+  return new Set(
+    [...html.matchAll(/(?:src|href)="(?<path>\/assets\/[^"]+\.js)"/gu)].map(
+      (match) => match.groups?.path ?? ''
+    )
+  )
+}
+
+const signInMidLoad = async (
+  ctx: FlowContext,
+  holding: () => number
+): Promise<string> => {
   const { page, origin } = ctx
   const me = page.waitForResponse(
     (r) => new URL(r.url()).pathname === '/api/me',
@@ -821,6 +836,12 @@ const signIn = async (ctx: FlowContext): Promise<string> => {
   await button
     .waitFor({ state: 'visible', timeout: 15_000 })
     .catch(() => fail('no visible Sign In button'))
+  const parts = holding()
+  if (parts === 0) {
+    fail(
+      'no script part was still loading when Sign In was pressed: the press was not mid-load'
+    )
+  }
   await button.click()
   await page
     .waitForURL(/^https:\/\/accounts\.google\.com\//u, { timeout: 15_000 })
@@ -829,7 +850,44 @@ const signIn = async (ctx: FlowContext): Promise<string> => {
   if (sent === undefined || !sent.body.includes('"provider":"google"')) {
     fail(`sign-in request body: ${sent?.body ?? 'none'}`)
   }
-  return '/api/me 200 (guest), Sign In → POST /api/auth/sign-in/social {provider: google} (stubbed) → accounts.google.com'
+  return `/api/me 200 (guest), Sign In pressed with ${parts} script part(s) still loading → POST /api/auth/sign-in/social {provider: google} (stubbed) → accounts.google.com`
+}
+
+// Sign In is pressed while the page's later script parts are still coming in: they are held here until the flow
+// ends. On WebKit a page that leaves then has those imports cancelled, and the app once took that for a build a
+// later deploy had deleted and reloaded, which cancelled the trip to Google (docs/log
+// 2026-12-02-fix-sign-in-early-tap). Unheld, the press met that window about 1 run in 3; held, it does every run
+const signIn = async (ctx: FlowContext): Promise<string> => {
+  const { page, origin } = ctx
+  const eager = await eagerScripts(`${origin}/privacy`).catch(() =>
+    fail(
+      'could not read /privacy to tell its first scripts from its later parts'
+    )
+  )
+  if (eager.size === 0) {
+    fail('/privacy names no /assets script: nothing to tell its later parts by')
+  }
+  const gate = Promise.withResolvers<null>()
+  let holding = 0
+  await page.route(
+    (url) =>
+      url.origin === origin &&
+      /^\/assets\/.+\.js$/u.test(url.pathname) &&
+      !eager.has(url.pathname),
+    async (route) => {
+      if (route.request().method() === 'GET') {
+        holding += 1
+        await gate.promise
+      }
+      // Null when the page that asked has left: its request is gone by now
+      await route.fallback().catch(() => null)
+    }
+  )
+  try {
+    return await signInMidLoad(ctx, () => holding)
+  } finally {
+    gate.resolve(null)
+  }
 }
 
 const FLOWS: { name: FlowName; run: (ctx: FlowContext) => Promise<string> }[] =
