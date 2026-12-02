@@ -51,10 +51,13 @@ const TabsTriggerRender: React.ForwardRefRenderFunction<
       }
     }}
     className={cn(
-      // The selected tab takes the same filled pill as a selected filter chip (the Lyrics page's)
-      'inline-flex items-center justify-center rounded-full px-4 py-1.5 text-sm font-medium whitespace-nowrap ring-offset-background transition-colors disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-foreground data-[state=active]:text-background data-[state=inactive]:hover:text-foreground',
+      // The selected tab takes the same filled pill as a selected filter chip (the Lyrics page's). The pill is a
+      // layer under the label that fades by opacity, and only the label's colour transitions: a transition of
+      // the tab's own background-color was seen to end, in a desktop browser, on one frame of both tabs' old
+      // fills under their new label colours
+      'relative isolate inline-flex items-center justify-center rounded-full px-4 py-1.5 text-sm font-medium whitespace-nowrap ring-offset-background transition-[color] before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:bg-foreground before:opacity-0 before:transition-opacity disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-background data-[state=active]:before:opacity-100 data-[state=inactive]:hover:text-foreground',
       compact
-        ? 'relative after:absolute after:inset-x-0 after:-inset-y-1 touch:px-2'
+        ? 'after:absolute after:inset-x-0 after:-inset-y-1 touch:px-2'
         : 'touch:px-5',
       className
     )}
