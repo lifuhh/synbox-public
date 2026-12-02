@@ -104,6 +104,19 @@ export const shipEntries = (
   return items.length === 0 ? shipped : [{ ...next, date, items }, ...shipped]
 }
 
+// The entries as a release that tells listeners nothing ships them (harness/release.ts --no-whats-new, the owner's
+// choice for a release of small fixes): an undated entry that is only the fixes line is dropped. Null when it
+// holds news of its own, which such a release would throw away
+export const shipUnannounced = (
+  entries: readonly WhatsNewEntry[]
+): WhatsNewEntry[] | null => {
+  const [next, ...shipped] = entries
+  if (next?.date !== null) {
+    return [...entries]
+  }
+  return next.items.every((item) => item === BUG_FIXES) ? shipped : null
+}
+
 // Whether the newest entry is news: to an account back on Synbox, its session confirmed on this load, that hasn't
 // seen it (a returning browser, or an account that saw an older entry). A guest or someone new isn't told what changed
 export const whatsNewUnread = (
