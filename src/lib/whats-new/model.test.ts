@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'vite-plus/test'
 
 import raw from './entries.json'
-import { parseEntries, recentCount, shipEntries, whatsNewUnread } from './model'
+import {
+  parseEntries,
+  recentCount,
+  shipEntries,
+  shipUnannounced,
+  whatsNewUnread,
+} from './model'
 
 describe('recentCount', () => {
   const ids = ['d', 'c', 'b', 'a']
@@ -114,5 +120,19 @@ describe('shipEntries', () => {
       today
     )
     expect(ids(shipped)).toEqual(['b', 'news'])
+  })
+})
+
+describe('shipUnannounced', () => {
+  test('a fixes-only entry is dropped, and news is never thrown away', () => {
+    expect(
+      ids(shipUnannounced([entry('b', null), entry('a', '2026-11-29')]) ?? [])
+    ).toEqual(['a'])
+    expect(
+      shipUnannounced([
+        news(['Playback Speed', 'Bug fixes and performance improvements']),
+        entry('a', '2026-11-29'),
+      ])
+    ).toBeNull()
   })
 })
