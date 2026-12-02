@@ -190,6 +190,7 @@ bun harness/release.ts --dry-run   # what staging would ship
 bun harness/release.ts --preview   # one deploy preview of staging, smoke-tested, for a phone check; merges nothing
 bun harness/release.ts             # check, local smoke, PR staging → main, deploy preview + smoke, merge, live, smoke live: 2 builds
 bun harness/release.ts --no-preview  # the same without the deploy preview, once the local smoke passed: 1 build
+bun harness/release.ts --no-whats-new  # with any of the above: publishes no What's New entry (docs/whats-new.md)
 bun harness/smoke.ts --local       # the smoke alone, on a local production build: no builds
 bun harness/smoke.ts <url>         # the smoke alone, on any deployed copy
 ```

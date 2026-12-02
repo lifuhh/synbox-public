@@ -7,10 +7,13 @@
 //                                       minutes), PR staging → main, a deploy preview smoke-tested, merge, wait for
 //                                       live, smoke-test https://synbox.io: 2 Netlify builds
 //   bun harness/release.ts --no-preview the same without the deploy preview, once the local smoke passed: 1 build
+//   bun harness/release.ts --no-whats-new  a release that tells listeners nothing (with any of the above)
 //
 // What's New (docs/whats-new.md): a release that changes what listeners see ships the undated entry at the top of
 // src/lib/whats-new/entries.json, stamped with the ship date; without one it stops before anything runs. The fixes
 // line goes out once a day: when the day has it, the entry ships without it, or not at all. --dry-run prints the entry.
+// --no-whats-new, the owner's choice for a release of small fixes, publishes no entry: an undated entry that is only
+// the fixes line is removed, none is asked for, and one that holds news stops the release.
 //
 // Netlify build minutes are scarce: the local smoke (harness/local-site.ts, Netlify's own runtime on this machine)
 // runs first, so a broken staging stops the release with no build spent.
@@ -26,6 +29,7 @@ import {
   BUG_FIXES,
   parseEntries,
   shipEntries,
+  shipUnannounced,
 } from '../src/lib/whats-new/model'
 import type { WhatsNewEntry } from '../src/lib/whats-new/model'
 import { isRecord, parseJson } from './bench/json'
@@ -53,6 +57,7 @@ const { values: flags } = parseArgs({
   options: {
     'dry-run': { type: 'boolean' },
     'no-preview': { type: 'boolean' },
+    'no-whats-new': { type: 'boolean' },
     preview: { type: 'boolean' },
   },
 })
@@ -387,6 +392,54 @@ const SEEN_BY_LISTENERS = ['src/', 'public/', 'index.html']
 // The ship date, on this machine's calendar: the day the owner releases
 const today = () => new Intl.DateTimeFormat('en-CA').format(new Date())
 
+// Staging's entries rewritten as this release ships them, committed and pushed to staging, so the check, the build
+// and the site all carry them
+const pushEntries = (
+  dir: string,
+  entries: WhatsNewEntry[],
+  message: string
+) => {
+  // The keys in the file's own order: parsing sorts them
+  writeFileSync(
+    path.join(dir, ENTRIES),
+    JSON.stringify(entries, ['id', 'date', 'title', 'items'])
+  )
+  run('bunx', ['vp', 'fmt', ENTRIES], dir)
+  run('git', ['-C', dir, 'add', ENTRIES], dir)
+  run('git', ['-C', dir, 'commit', '--quiet', '-m', message], dir)
+  run('git', ['-C', dir, 'push', '--quiet', 'origin', `HEAD:${STAGING}`], dir)
+  git('fetch', '--quiet', 'origin')
+}
+
+// --no-whats-new: this release publishes no entry. An undated entry that is only the fixes line is removed from
+// staging (not on --dry-run); one that holds news stops the release, so the flag never throws news away
+const shipNoEntry = (dir: string, entries: WhatsNewEntry[]) => {
+  const [next] = entries
+  const unannounced = shipUnannounced(entries)
+  if (unannounced === null) {
+    throw new Error(
+      [
+        `whats-new: --no-whats-new, but "${next?.title}" (${next?.id}) holds news of its own:`,
+        ...(next?.items ?? []).map((item) => `  - ${item}`),
+        'Release without --no-whats-new to publish it, or remove those lines in a PR into staging.',
+      ].join('\n')
+    )
+  }
+  if (unannounced.length === entries.length) {
+    say('whats-new: --no-whats-new: no entry is published')
+    return
+  }
+  say(
+    `whats-new: --no-whats-new: "${next?.title}" (${next?.id}) is not published`
+  )
+  if (flags['dry-run'] === true) {
+    say('whats-new: a release removes it')
+    return
+  }
+  pushEntries(dir, unannounced, "What's New: no entry for this release")
+  say('whats-new: removed it and pushed to staging')
+}
+
 /**
  * The What's New entry this release ships: the undated one at the top of staging's entries. A release that changes
  * what listeners see and has none is refused, with the entry to add. Without --dry-run the entry's date is stamped
@@ -404,11 +457,14 @@ const whatsNew = (dir: string): WhatsNewEntry | null => {
     say('whats-new: nothing a listener sees changed; no entry needed')
     return null
   }
-  const file = path.join(dir, ENTRIES)
-  const raw = readFileSync(file, 'utf-8')
+  const raw = readFileSync(path.join(dir, ENTRIES), 'utf-8')
   const entries = parseEntries(JSON.parse(raw))
   const [next] = entries
   const date = today()
+  if (flags['no-whats-new'] === true) {
+    shipNoEntry(dir, entries)
+    return null
+  }
   // Dated today by hand already: it ships as it is
   if (next?.date === date) {
     say(`whats-new: ships "${next.title}" (${next.id}), dated ${date}`)
@@ -446,26 +502,13 @@ const whatsNew = (dir: string): WhatsNewEntry | null => {
     )
     return published
   }
-  // The keys in the file's own order: parsing sorts them
-  writeFileSync(file, JSON.stringify(shipped, ['id', 'date', 'title', 'items']))
-  run('bunx', ['vp', 'fmt', ENTRIES], dir)
-  run('git', ['-C', dir, 'add', ENTRIES], dir)
-  run(
-    'git',
-    [
-      '-C',
-      dir,
-      'commit',
-      '--quiet',
-      '-m',
-      published === null
-        ? `What's New: no second fixes notice on ${date}`
-        : `What's New: ship date ${date}`,
-    ],
-    dir
+  pushEntries(
+    dir,
+    shipped,
+    published === null
+      ? `What's New: no second fixes notice on ${date}`
+      : `What's New: ship date ${date}`
   )
-  run('git', ['-C', dir, 'push', '--quiet', 'origin', `HEAD:${STAGING}`], dir)
-  git('fetch', '--quiet', 'origin')
   say(
     published === null
       ? 'whats-new: removed it and pushed to staging'
