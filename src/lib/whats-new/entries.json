@@ -1,11 +1,5 @@
 [
   {
-    "id": "fixes-tab-switch-flash",
-    "date": null,
-    "title": "Small Fixes",
-    "items": ["Bug fixes and performance improvements"]
-  },
-  {
     "id": "fixes-sign-in-early-tap",
     "date": "2026-12-02",
     "title": "Small Fixes",
