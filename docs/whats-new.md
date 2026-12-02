@@ -18,6 +18,7 @@ Listeners read what changed on the What's New page (`/whats-new`), from the prof
 - `id`: lowercase words joined by `-`, unique. The bell and links use it (`/whats-new#smoother-starts`).
 - `date`: `null` for the entry the next release ships. `bun harness/release.ts` stamps it with the ship date (this machine's calendar) and pushes that to staging before its check. An entry already dated the ship day ships as it is. Never type a future date.
 - `release.ts` stops before anything runs when staging changes `src/`, `public/` or `index.html` (the entries file aside) and the top entry is neither undated nor dated today; it prints the entry to add. `--dry-run` prints the entry that would ship.
+- `bun harness/release.ts --no-whats-new` ships a release that tells listeners nothing, when the owner picks Ship Without What's New: an undated entry that is only the fixes line is removed, a missing entry is not asked for, and an undated entry with news of its own stops the release (publish it, or remove its lines in a PR). PRs still write the entry; the owner decides at ship time.
 - One undated entry at most, always at the top. A PR for the next release revises that entry instead of starting another.
 - Five lines at most (`MAX_ITEMS` in `src/lib/whats-new/model.ts`; a sixth fails the build's tests).
 - `title`: Title Case, 2 to 4 words, what the release is about for a listener.
