@@ -158,6 +158,14 @@ const useFullscreen = () => {
       setImmersive(on)
     })
   }
+  const enterFullscreen = async () => {
+    try {
+      await document.documentElement.requestFullscreen()
+    } catch {
+      // Chrome rejects with a TypeError when it refuses (a site setting, a policy, the click's activation used up)
+      showImmersive(true)
+    }
+  }
   const toggleFullscreen = () => {
     if (matchMedia(PHONE_QUERY).matches) {
       void landscape.toggleFullscreen()
@@ -171,10 +179,7 @@ const useFullscreen = () => {
       void document.exitFullscreen()
       return
     }
-    // Chrome rejects with a TypeError when it refuses (a site setting, a policy, the click's activation used up)
-    document.documentElement.requestFullscreen().catch(() => {
-      showImmersive(true)
-    })
+    void enterFullscreen()
   }
 
   // Before paint, so the zoom's view transition snapshots the full-screen layout
