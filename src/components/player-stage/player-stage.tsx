@@ -143,31 +143,43 @@ const markImmersive = () => {
 }
 
 // Full Screen. The whole page goes fullscreen, not just the stage, so the rail and the controls stay in reach;
-// iPhone Safari has no fullscreen for a page, so there it hides the app's own top bar instead (`immersive`). A
-// phone has no upright full screen: there it holds the player on its side until the phone, turned on its side,
-// is turned upright again (use-landscape-lock). `shown`: whether the button reads Exit Fullscreen
+// iPhone Safari has no fullscreen for a page, and a browser may refuse it, so there it hides the app's own top bar
+// instead (`immersive`). A phone has no upright full screen: there it holds the player on its side until the
+// phone, turned on its side, is turned upright again (use-landscape-lock). `shown`: whether the button reads Exit
+// Fullscreen
 const useFullscreen = () => {
   const [fullscreen, setFullscreen] = useState(false)
   const [immersive, setImmersive] = useState(false)
   const landscape = useLandscapeLock()
   const phone = useMediaQuery(PHONE_QUERY)
   const onItsSide = useMediaQuery('(orientation: landscape)')
+  const showImmersive = (on: boolean) => {
+    transitionLayout('zoom', () => {
+      setImmersive(on)
+    })
+  }
+  const enterFullscreen = async () => {
+    try {
+      await document.documentElement.requestFullscreen()
+    } catch {
+      // Chrome rejects with a TypeError when it refuses (a site setting, a policy, the click's activation used up)
+      showImmersive(true)
+    }
+  }
   const toggleFullscreen = () => {
     if (matchMedia(PHONE_QUERY).matches) {
       void landscape.toggleFullscreen()
       return
     }
-    if (!document.fullscreenEnabled) {
-      transitionLayout('zoom', () => {
-        setImmersive(!immersive)
-      })
+    if (immersive || !document.fullscreenEnabled) {
+      showImmersive(!immersive)
       return
     }
     if (document.fullscreenElement) {
       void document.exitFullscreen()
-    } else {
-      void document.documentElement.requestFullscreen()
+      return
     }
+    void enterFullscreen()
   }
 
   // Before paint, so the zoom's view transition snapshots the full-screen layout
