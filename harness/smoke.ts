@@ -21,6 +21,8 @@ import { parseArgs } from 'node:util'
 import type { BrowserContext, Page, Route } from 'playwright'
 
 import { SECURITY_HEADERS } from '../netlify/security-headers'
+import { playlistSchema } from '../src/lib/youtube/api'
+import { formatYoutubeChartsResponse } from '../src/utils'
 import {
   ALL_VIEWS,
   closeBrowsers,
@@ -143,7 +145,8 @@ const getJson = async (url: string): Promise<unknown> => {
 const strings = (v: unknown, key: string): string | null =>
   isRecord(v) && typeof v[key] === 'string' ? v[key] : null
 
-/** The chart's video ids, both pages, as the app reads them */
+/** The chart songs, both pages, by the app's own rule (src/lib/youtube/api.ts › getChartsPlaylist): Korean songs
+ * and unplayable videos are left out, as the app leaves them out of what it plays as a chart song */
 const chartIds = async (
   origin: string
 ): Promise<{ id: string; title: string }[]> => {
@@ -155,22 +158,54 @@ const chartIds = async (
     const body = await getJson(
       `${origin}/api/youtube/playlist/${CHART}${query}`
     )
-    const items = isRecord(body) && Array.isArray(body.items) ? body.items : []
-    for (const item of items) {
-      const snippet = isRecord(item) ? item.snippet : null
-      const id = isRecord(snippet)
-        ? strings(snippet.resourceId, 'videoId')
-        : null
-      if (id !== null) {
-        songs.push({ id, title: strings(snippet, 'title') ?? '' })
-      }
-    }
+    songs.push(
+      ...formatYoutubeChartsResponse(playlistSchema.parse(body), page * 50).map(
+        ({ id, title }) => ({ id, title })
+      )
+    )
     token = strings(body, 'nextPageToken')
     if (token === null) {
       break
     }
   }
   return songs
+}
+
+/** api.synbox.io's song-info answers 400 past this many ids (measured 2026-12-07) */
+const SONG_INFO_IDS = 50
+
+/**
+ * The first of these chart songs api.synbox.io's song-info leaves out: the source the watch page reads
+ * (src/lib/song-info.ts). A local build's library list is the bench's recording (local-site.ts), so a chart song
+ * added to the library since is missing from it and has lyrics (KsHKaP50FBE, 2026-12-05)
+ */
+const firstUnknown = async (
+  candidates: { id: string; title: string }[],
+  chartLength: number
+): Promise<{ id: string; title: string } | string> => {
+  for (let i = 0; i < candidates.length; i += SONG_INFO_IDS) {
+    const batch = candidates.slice(i, i + SONG_INFO_IDS)
+    const ids = batch.map((s) => encodeURIComponent(s.id)).join(',')
+    let body: unknown
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the first batch with an unknown song is enough
+      body = await getJson(`https://api.synbox.io/api/song-info?ids=${ids}`)
+    } catch (error) {
+      return `song-info could not be read: ${error instanceof Error ? error.message : String(error)}`
+    }
+    const songs = isRecord(body) && Array.isArray(body.songs) ? body.songs : []
+    const known = new Set(
+      songs.flatMap((s) => {
+        const id = strings(s, 'videoId')
+        return id === null ? [] : [id]
+      })
+    )
+    const unknown = batch.find((s) => !known.has(s.id))
+    if (unknown !== undefined) {
+      return unknown
+    }
+  }
+  return `all ${chartLength} chart songs are in the library`
 }
 
 const japanese = (w: string) =>
@@ -225,8 +260,10 @@ const pick = async (origin: string, song?: string): Promise<Picks> => {
   const outside =
     typeof chart === 'string'
       ? `the chart could not be read: ${chart}`
-      : (chart.find((s) => !libraryIds.has(s.id)) ??
-        `all ${chart.length} chart songs are in the library`)
+      : await firstUnknown(
+          chart.filter((s) => !libraryIds.has(s.id)),
+          chart.length
+        )
   const charted = new Set(
     typeof chart === 'string' ? [] : chart.map((s) => s.id)
   )
