@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util'
 import type { BrowserContext, Page, Route } from 'playwright'
 
 import { SECURITY_HEADERS } from '../netlify/security-headers'
-import type { YoutubePlaylist } from '../src/lib/youtube/api'
+import { playlistSchema } from '../src/lib/youtube/api'
 import { formatYoutubeChartsResponse } from '../src/utils'
 import {
   ALL_VIEWS,
@@ -159,7 +159,7 @@ const chartIds = async (
       `${origin}/api/youtube/playlist/${CHART}${query}`
     )
     songs.push(
-      ...formatYoutubeChartsResponse(body as YoutubePlaylist, page * 50).map(
+      ...formatYoutubeChartsResponse(playlistSchema.parse(body), page * 50).map(
         ({ id, title }) => ({ id, title })
       )
     )
