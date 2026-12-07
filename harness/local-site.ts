@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util'
 import { loadEnv } from 'vite'
 
 import { isRecord } from './bench/json'
-import { backendOrigins, liveLookup, replayedGet } from './bench/replay'
+import { libraryList, liveLookup } from './bench/replay'
 import { repoAt, storeDir } from './bench/store'
 
 // Pinned: a new netlify-cli can change what "as on Netlify" means
@@ -220,11 +220,9 @@ export const serveLocalSite = async (
   // In front of the runtime: netlify-cli 27 exits ("Error: aborted") when a browser drops a request it is still
   // answering, which a page navigating away does all the time. Here a dropped request is finished upstream and
   // thrown away, so the runtime never sees the abort. Bytes pass through as they are (no decompression)
-  // The gallery's song list from the bench's fixtures, as the browsers read the lookup service's other answers
-  // (bench/replay.ts), unless SYNBOX_LIVE_LOOKUP=1: asked live, the Netlify function woke the lookup service every run
-  const repo = repoAt(dir)
-  const fixtures = storeDir(repo, 'bench', 'fixtures')
-  const { lookup } = backendOrigins(repo.top)
+  // The gallery's song list is production's, read once a day (bench/replay.ts › libraryList), unless
+  // SYNBOX_LIVE_LOOKUP=1: asked live, the Netlify function woke the lookup service every run
+  const fixtures = storeDir(repoAt(dir), 'bench', 'fixtures')
   front.server = Bun.serve({
     fetch: async (request) => {
       const url = new URL(request.url)
@@ -233,11 +231,7 @@ export const serveLocalSite = async (
         request.method === 'GET' &&
         url.pathname === '/api/library/songs'
       ) {
-        const { answer } = await replayedGet(
-          fixtures,
-          `${lookup}/library/songs${url.search}`,
-          request.headers.get('accept')
-        )
+        const answer = await libraryList(fixtures)
         return new Response(answer.body, {
           headers: {
             'cache-control': 'no-store',

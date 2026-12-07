@@ -2,7 +2,8 @@
 // bench server replays them, and so does every browser the harness opens (engines/browser.ts › open) and the local
 // site (local-site.ts), so an automated run reads the lookup service's data without waking it: the service scales
 // to zero and is billed while an instance is up. SYNBOX_LIVE_LOOKUP=1 sends the browsers and the local site to the
-// live services instead. The release smoke test on a deployed copy (smoke.ts <url>) always reads them live.
+// live services instead. The release smoke test on a deployed copy (smoke.ts <url>) always reads them live. The
+// gallery's song list is the exception outside the bench server: production's copy, read once a day (libraryList).
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -105,4 +106,56 @@ export const replayedGet = async (
   }
   writeFileSync(file, JSON.stringify(fixture))
   return { answer, how: 'recorded' }
+}
+
+/** Production's copy of the gallery's song list: a CDN answer, refreshed by the site, so a read does not wake the
+ * lookup service (at most it starts the site's own refresh, as any visit does) */
+export const SITE_LIBRARY = 'https://synbox.io/api/library/songs'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The gallery's song list for the local site and the harness's browsers: production's (SITE_LIBRARY), read at most
+ * once a day and replayed in between. The lookup service's recorded list never refreshed: local runs listed 161
+ * songs for weeks while live had 275 (A326). The bench server keeps that recording, so its timings stay comparable
+ * across days. A failed read replays the last copy
+ */
+export const libraryList = async (
+  dir: string
+): Promise<Omit<Fixture, 'request' | 'recordedAt'>> => {
+  const file = fixtureFile(dir, 'GET', SITE_LIBRARY)
+  const kept = existsSync(file)
+    ? parseJson(readFileSync(file, 'utf-8'), isFixture, file)
+    : null
+  // An unreadable date counts as old
+  if (kept !== null && Date.now() - Date.parse(kept.recordedAt) < DAY_MS) {
+    return kept
+  }
+  try {
+    const res = await fetch(SITE_LIBRARY, {
+      headers: { accept: 'application/json' },
+    })
+    const answer = {
+      body: await res.text(),
+      contentType: res.headers.get('content-type') ?? 'application/json',
+      status: res.status,
+    }
+    if (res.ok) {
+      const fixture: Fixture = {
+        ...answer,
+        recordedAt: new Date().toISOString(),
+        request: { method: 'GET', url: SITE_LIBRARY },
+      }
+      writeFileSync(file, JSON.stringify(fixture))
+      return answer
+    }
+    if (kept === null) {
+      return answer
+    }
+  } catch (error) {
+    if (kept === null) {
+      throw error
+    }
+  }
+  return kept
 }

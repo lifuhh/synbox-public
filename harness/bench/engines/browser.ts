@@ -20,8 +20,10 @@ import { isRecord, parseJson } from '../json'
 import {
   backendOrigins,
   benchOrigins,
+  libraryList,
   liveLookup,
   replayedGet,
+  SITE_LIBRARY,
 } from '../replay'
 import { repoAt, storeDir } from '../store'
 import type { Surface } from '../types'
@@ -230,7 +232,7 @@ let lookupReads: LookupReads | null = null
 /**
  * The reads that reach the lookup service, wherever the page asks for them: the service itself (a build with the live
  * address: the dev server, the local site), the gallery's song list (`/api/library/songs`: the dev server's proxy, the
- * local site's Netlify function) and karaoke timing from the Worker (`<api>/api/karaoke/<id>`), each keyed as the
+ * local site's Netlify function; production's copy, replay.ts › libraryList) and karaoke timing from the Worker (`<api>/api/karaoke/<id>`), each keyed as the
  * bench server records it (server.ts › proxiesFrom), so all share one set of fixtures. The dev server's own karaoke
  * stand-in is left alone: it reads the local backend when one runs
  */
@@ -251,7 +253,7 @@ const readsOfLookup = (): LookupReads => {
           return null
         }
         if (url.pathname === '/api/library/songs') {
-          return `${lookup}/library/songs${url.search}`
+          return SITE_LIBRARY
         }
         if (
           url.origin === apiOrigin &&
@@ -295,12 +297,15 @@ const fromLookupFixtures = async (
       status: 204,
     })
   } else if (request.method() === 'GET') {
-    const { answer } = await replayedGet(
-      reads.dir,
-      key,
-      await request.headerValue('accept'),
-      true
-    )
+    const { answer } =
+      key === SITE_LIBRARY
+        ? { answer: await libraryList(reads.dir) }
+        : await replayedGet(
+            reads.dir,
+            key,
+            await request.headerValue('accept'),
+            true
+          )
     await route.fulfill({
       body: answer.body,
       headers: {
