@@ -17,7 +17,7 @@ const thumbnailsSchema = z.object({
 })
 
 // Only the fields the app reads. A private video has no owner channel, so a missing one becomes ''
-const playlistSchema = z.object({
+export const playlistSchema = z.object({
   items: z.array(
     z.object({
       snippet: z.object({
