@@ -82,9 +82,29 @@ const TABS: { id: LibraryTab; label: string; empty: string }[] = [
 const isLibraryTab = (value: string): value is LibraryTab =>
   TABS.some((tab) => tab.id === value)
 
+// The Library open on the songs the account generated: the account menu and the You page link here
+export const GENERATED_SONGS_PATH = '/library?tab=generated'
+
+const tabInAddress = (): LibraryTab => {
+  const tab =
+    location.pathname === '/library'
+      ? new URLSearchParams(location.search).get('tab')
+      : null
+  return tab !== null && isLibraryTab(tab) ? tab : 'bookmarks'
+}
+
 // Kept while the app is open, so the menu and the page reopen where they were left; a new visit starts on
-// Bookmarks
-const libraryTabAtom = atom<LibraryTab>('bookmarks')
+// Bookmarks, or on the tab its address names (a link opened in a new browser tab)
+const libraryTabAtom = atom<LibraryTab>(tabInAddress())
+
+// For a press on a GENERATED_SONGS_PATH link. The address alone is read only as the app loads, so Back from a song
+// returns to the tab the listener had moved on to
+export const useShowGenerated = () => {
+  const setTab = useSetAtom(libraryTabAtom)
+  return () => {
+    setTab('generated')
+  }
+}
 
 const MINUTE = 60_000
 

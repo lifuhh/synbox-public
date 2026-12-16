@@ -1,9 +1,12 @@
 [
   {
-    "id": "fixes-songs-left-generating",
+    "id": "your-generated-songs",
     "date": null,
-    "title": "Small Fixes",
-    "items": ["Bug fixes and performance improvements"]
+    "title": "Your Generated Songs",
+    "items": [
+      "Generated Songs, under your account, opens the songs you made",
+      "Bug fixes and performance improvements"
+    ]
   },
   {
     "id": "fixes-sign-in-early-tap",

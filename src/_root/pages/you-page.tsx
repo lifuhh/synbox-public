@@ -5,6 +5,7 @@ import {
   MailIcon,
   MegaphoneIcon,
   MessageSquareIcon,
+  MicVocalIcon,
   UserIcon,
   LogOutIcon,
   ShieldIcon,
@@ -14,6 +15,10 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { BenefitList } from '@/components/account/sign-in-sheet'
+import {
+  GENERATED_SONGS_PATH,
+  useShowGenerated,
+} from '@/components/library/library'
 import { BoxScrollbar } from '@/components/shared/doc-scroll'
 import { GoogleMark } from '@/components/shared/google-mark'
 import { NewDot } from '@/components/shared/new-dot'
@@ -52,14 +57,16 @@ const LinkRow = ({
   icon,
   label,
   unread = false,
+  onClick,
 }: {
   to: string
   icon: ReactNode
   label: string
+  onClick?: () => void
   // A dot after the label: something there the listener hasn't seen (What's New)
   unread?: boolean
 }) => (
-  <Link to={to} className={ROW}>
+  <Link to={to} className={ROW} onClick={onClick}>
     <span className='grid size-6 shrink-0 place-items-center text-muted-foreground'>
       {icon}
     </span>
@@ -161,7 +168,8 @@ const AccountLines = ({
   )
 }
 
-// The installed app's You tab: the account and the app's own pages. The songs are in the Library tab
+// The installed app's You tab: the account and the app's own pages. The songs are in the Library tab; the ones the
+// account generated have a row here too, since a listener looks for what is theirs under their name
 const YouPage = () => {
   const [box, setBox] = useState<HTMLElement | null>(null)
   // Mounted from its first opening on, so it can animate closed
@@ -169,6 +177,7 @@ const YouPage = () => {
   const [feedback, setFeedback] = useState<'closed' | 'open' | null>(null)
   const queryClient = useQueryClient()
   const whatsNew = useWhatsNew()
+  const showGenerated = useShowGenerated()
   const { data: me } = useMe()
   const user = me?.user ?? null
   const quota = me?.quota
@@ -250,6 +259,14 @@ const YouPage = () => {
             label='What’s New'
             unread={whatsNew.unread}
           />
+          {user !== null && (
+            <LinkRow
+              to={GENERATED_SONGS_PATH}
+              icon={<MicVocalIcon className='size-5' />}
+              label='Generated Songs'
+              onClick={showGenerated}
+            />
+          )}
           {user?.role === 'admin' && (
             <LinkRow
               to='/admin'
