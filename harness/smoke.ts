@@ -852,6 +852,32 @@ const eagerScripts = async (url: string): Promise<Set<string>> => {
   )
 }
 
+// WebKit puts off a page's first frame until it has enough to show (text, a picture) or has loaded. Holding the
+// later parts keeps this one at a bare top bar and never loaded, so on a phone on its side it was often never drawn,
+// and a press waits for a drawn page. Text below the fold is enough for WebKit to draw it
+const drawHeldPage = async (page: Page) => {
+  await page.evaluate(() => {
+    const text = document.createElement('p')
+    text.textContent = 'smoke test '.repeat(60)
+    document.body.append(text)
+    requestAnimationFrame(() => {
+      text.dataset.drawn = ''
+    })
+  })
+  await page
+    .waitForFunction(
+      () => document.querySelector('[data-drawn]') !== null,
+      null,
+      {
+        polling: 50,
+        timeout: 5000,
+      }
+    )
+    .catch(() =>
+      fail('the page drew no frame in 5s with its later script parts held')
+    )
+}
+
 const signInMidLoad = async (
   ctx: FlowContext,
   holding: () => number
@@ -873,6 +899,7 @@ const signInMidLoad = async (
   await button
     .waitFor({ state: 'visible', timeout: 15_000 })
     .catch(() => fail('no visible Sign In button'))
+  await drawHeldPage(page)
   const parts = holding()
   if (parts === 0) {
     fail(
