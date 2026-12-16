@@ -43,16 +43,9 @@ export const iconTextOffsets = (limitPx: number): IconOffset[] => {
   const along = (r: DOMRect) =>
     turned ? r.left + r.width / 2 : r.top + r.height / 2
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, where nothing outside this function exists
-  const seen = (el: Element): boolean => {
+  const drawn = (el: Element): boolean => {
     const r = el.getBoundingClientRect()
-    if (
-      r.width < 1 ||
-      r.height < 1 ||
-      r.bottom <= 0 ||
-      r.right <= 0 ||
-      r.top >= innerHeight ||
-      r.left >= innerWidth
-    ) {
+    if (r.width < 1 || r.height < 1) {
       return false
     }
     if (getComputedStyle(el).visibility === 'hidden') {
@@ -63,6 +56,16 @@ export const iconTextOffsets = (limitPx: number): IconOffset[] => {
       opacity *= Number(getComputedStyle(p).opacity)
     }
     return opacity > 0.5
+  }
+  const seen = (el: Element): boolean => {
+    const r = el.getBoundingClientRect()
+    return (
+      r.bottom > 0 &&
+      r.right > 0 &&
+      r.top < innerHeight &&
+      r.left < innerWidth &&
+      drawn(el)
+    )
   }
   const canvas = document.createElement('canvas').getContext('2d')
   if (canvas === null) {
@@ -120,7 +123,8 @@ export const iconTextOffsets = (limitPx: number): IconOffset[] => {
     text: string
   }
   // A control's own one-line texts (not those of a control nested inside it), or none when its text runs on
-  // several lines: a song row's title over its artist, or a card, is a layout, not an icon and its label
+  // several lines: a song row's title over its artist, or a card, is a layout, not an icon and its label. Lines
+  // past the screen's edge count too, or a row cut by the edge would pass for a one-line label
   const labelsOf = (control: Element): Label[] => {
     const texts: Label[] = []
     const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
@@ -133,7 +137,7 @@ export const iconTextOffsets = (limitPx: number): IconOffset[] => {
         parent !== null &&
         parent.closest(CONTROL) === control &&
         parent.closest('svg') === null &&
-        seen(parent)
+        drawn(parent)
       ) {
         const range = document.createRange()
         range.selectNodeContents(n)
