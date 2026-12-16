@@ -873,11 +873,23 @@ const SongDetail = ({
               </div>
             ) : (
               active && (
-                <div className='flex justify-end'>
+                <div className='flex'>
+                  {/* At the other end from Hide, which stays where it was */}
+                  {view.dismissible && (
+                    <div className='appear'>
+                      <Button
+                        variant='overlay-muted'
+                        size='sm'
+                        className='touch:h-11'
+                        onClick={dismiss}>
+                        Dismiss
+                      </Button>
+                    </div>
+                  )}
                   <Button
                     variant='overlay-muted'
                     size='sm'
-                    className='touch:h-11'
+                    className='ml-auto touch:h-11'
                     onClick={() => {
                       // As a tap outside: the panel closes, the song goes on in the top bar's ring
                       setGenerationExpanded(false)

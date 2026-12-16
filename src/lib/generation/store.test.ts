@@ -378,3 +378,90 @@ test('a song finished in this browser, even before a reload, is waited for rathe
   expect(store.justMade('7'.repeat(11), now + store.JUST_MADE_MS)).toBe(false)
   vi.unstubAllGlobals()
 })
+
+const MINUTE = 60_000
+
+// Opens the app on a stored song that was translating when it was last seen, with the generating service silent (it
+// starts up for half a minute) and the lyrics dates answering `savedAt`. `asked`: what the service was sent
+const reopen = async (startedAgo: number, savedAgo: number | null) => {
+  const now = Date.now()
+  const translating = {
+    ...jobAt(5, now - startedAgo, { kind: 'running', phase: 'translate' }),
+    runs: beginStage({}, 'translate', now - startedAgo),
+  }
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) =>
+      key === STORAGE_KEY ? encodeJobs([translating]) : null,
+    removeItem: () => {},
+    setItem: () => {},
+  })
+  const asked: string[] = []
+  const aborted: string[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('/lyrics-dates')) {
+      return Response.json({
+        songs:
+          savedAgo === null
+            ? []
+            : [{ updatedAt: now - savedAgo, videoId: translating.videoId }],
+      })
+    }
+    asked.push(url)
+    // oxlint-disable-next-line promise/avoid-new -- a fetch that only ends when aborted
+    return await new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        aborted.push(url)
+        reject(new DOMException('Aborted', 'AbortError'))
+      })
+    })
+  })
+  vi.resetModules()
+  const store = await import('./store')
+  return { aborted, asked, store }
+}
+
+test('a song left days ago is never shown as going: it reads as ready once its saved lyrics are found', async () => {
+  const day = 24 * 60 * MINUTE
+  const { asked, store } = await reopen(3 * day, 3 * day - 6 * MINUTE)
+  expect(store.activeCount(store.getGenerationState())).toBe(0)
+  await vi.waitFor(() => {
+    expect(store.getGenerationState().jobs[0].status.kind).toBe('complete')
+  })
+  // Asking the generating service about a song that failed would start, and pay for, a second run
+  expect(asked).toEqual([])
+})
+
+test('a song left days ago with nothing saved since says so, and runs again only when asked', async () => {
+  const day = 24 * 60 * MINUTE
+  // Its lyrics from before this run are not this run's
+  const { asked, store } = await reopen(3 * day, 9 * day)
+  await vi.waitFor(() => {
+    expect(store.getGenerationState().jobs[0].status).toMatchObject({
+      code: undefined,
+      kind: 'failed',
+      message: 'This song didn’t finish',
+      retry: true,
+    })
+  })
+  expect(asked).toEqual([])
+})
+
+test('a song that finished while the page was away is ready before the generating service answers', async () => {
+  const { aborted, asked, store } = await reopen(20 * MINUTE, 5 * MINUTE)
+  await vi.waitFor(() => {
+    expect(store.getGenerationState().jobs[0].status.kind).toBe('complete')
+  })
+  expect(aborted).toEqual(asked)
+})
+
+test('a song out of touch can be dismissed, which ends its stream', async () => {
+  const { aborted, asked, store } = await reopen(5 * MINUTE, null)
+  await vi.waitFor(() => {
+    expect(asked).toHaveLength(1)
+  })
+  expect(store.activeCount(store.getGenerationState())).toBe(1)
+  store.dismissGeneration(store.getGenerationState().jobs[0].id)
+  expect(store.getGenerationState().jobs).toEqual([])
+  expect(aborted).toEqual(asked)
+  vi.unstubAllGlobals()
+})

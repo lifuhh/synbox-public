@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from 'react'
 
 import { lastAccount } from '@/lib/auth'
+import { fetchLyricsDates } from '@/lib/lyrics-api'
 import { getVideoFacts } from '@/lib/youtube/api'
 import { playsOutsideYouTube } from '@/lib/youtube/embed-check'
 
@@ -31,7 +32,11 @@ import {
   applyCommand,
   decodeJobs,
   encodeJobs,
+  endGone,
+  GONE_MS,
   isActive,
+  isLost,
+  lastNewsAt,
   STORAGE_KEY,
 } from './queue'
 import { onResume } from './resume'
@@ -76,9 +81,9 @@ const TAB_ID = crypto.randomUUID()
 // A command this tab sent stays applied over the leader's copies this long, until the leader's own write has it
 const SENT_MS = 2000
 
-const readStored = () => {
+const readStored = (): readonly Job[] => {
   try {
-    return decodeJobs(localStorage.getItem(STORAGE_KEY))
+    return endGone(decodeJobs(localStorage.getItem(STORAGE_KEY)), Date.now())
   } catch {
     // No storage (private windows can refuse it): this tab's queue lives only in memory
     return []
@@ -543,13 +548,98 @@ const readAccount = async () => {
   }
 }
 
+// Ends the streams of jobs no longer running here; the backend's own jobs run on
+const stopStreams = () => {
+  for (const [id, controller] of controllers) {
+    if (
+      !state.jobs.some((job) => job.id === id && job.status.kind === 'running')
+    ) {
+      controllers.delete(id)
+      controller.abort()
+    }
+  }
+  pump()
+}
+
+// A song out of touch: its stream is reconnecting, or it was running when this browser last had news of it, too
+// long ago for it to be running still
+const isUnsettled = (job: Job, now: number) =>
+  job.mirror !== true &&
+  (job.status.kind === 'running'
+    ? job.reconnectingSince !== null
+    : isLost(job) && now - lastNewsAt(job) > GONE_MS)
+
+// How an unsettled song ended, read from when its lyrics were last saved. The generating service knows too, but it
+// can take half a minute to start, and the song would show as still going all that time
+const settleSaved = async () => {
+  const asked = state.jobs.filter((job) => isUnsettled(job, Date.now()))
+  if (asked.length === 0) {
+    return
+  }
+  let dates: Awaited<ReturnType<typeof fetchLyricsDates>>
+  try {
+    dates = await fetchLyricsDates([
+      ...new Set(asked.map((job) => job.videoId)),
+    ])
+  } catch {
+    // Not known yet: asked again with the next look at the account
+    return
+  }
+  if (!leading) {
+    return
+  }
+  const now = Date.now()
+  for (const { id } of asked) {
+    updateJob(id, (job) => {
+      // Heard from or retried meanwhile
+      if (!isUnsettled(job, now)) {
+        return job
+      }
+      const savedAt = dates.get(job.videoId)?.updatedAt ?? 0
+      if (savedAt > job.startedAt) {
+        return {
+          ...job,
+          ahead: 0,
+          reconnectingSince: null,
+          runs: completePhase(job.runs, 'translate', savedAt),
+          status: {
+            at: savedAt,
+            karaoke: null,
+            kind: 'complete',
+            outcome: { kind: 'finished' },
+          },
+        }
+      }
+      // Nothing saved: a song still reconnecting may yet finish, one long gone did not
+      return job.status.kind === 'failed'
+        ? {
+            ...job,
+            status: {
+              ...job.status,
+              code: undefined,
+              message: 'This song didn’t finish',
+            },
+          }
+        : job
+    })
+  }
+  stopStreams()
+}
+
 const syncAccount = async () => {
   clearTimeout(accountTimer)
   accountTimer = undefined
   if (!leading) {
     return
   }
+  // A page left open or suspended this long still holds songs that ended meanwhile
+  const jobs = endGone(state.jobs, Date.now(), (id) => heardAt.get(id) ?? 0)
+  if (jobs !== state.jobs) {
+    set(withJobs(jobs))
+    stopStreams()
+  }
   await readAccount()
+  await settleSaved()
   clearTimeout(accountTimer)
   // Signed out, the next look asks nothing of the network: it is soon, so a sign-in finds its songs within seconds
   const soon =
@@ -567,7 +657,8 @@ const syncAccount = async () => {
 // What the leading tab does with a command, from any tab
 const apply = (command: Command) => {
   set(withJobs(applyCommand(state.jobs, command)))
-  pump()
+  // One dismissed while reconnecting; then the next in line starts
+  stopStreams()
 }
 
 // This tab runs the queue now: it takes the stored queue over and reconnects the songs that were running
@@ -585,7 +676,16 @@ const lead = () => {
   set(
     withJobs(
       jobs.map((job) =>
-        isActive(job) ? { ...job, reconnectingSince: null } : job
+        isActive(job)
+          ? {
+              ...job,
+              // Its progress is only the stored copy's until its stream hears the backend
+              reconnectingSince:
+                job.status.kind === 'running' && job.mirror !== true
+                  ? (job.reconnectingSince ?? now)
+                  : null,
+            }
+          : job
       )
     )
   )
@@ -789,7 +889,8 @@ export const retryGeneration = (id: string) => {
   send({ job, replaces: id, type: 'add' })
 }
 
-// Stops listening. A backend job already running finishes on its own and saves what it made.
+// Stops listening. A backend job already running finishes on its own and saves what it made; signed in, a song the
+// account still lists as going comes back, with the account's progress
 export const dismissGeneration = (id: string) => {
   send({ id, type: 'dismiss' })
 }
