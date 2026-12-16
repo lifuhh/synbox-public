@@ -580,6 +580,28 @@ const phase = async (page: Page) =>
         .phase ?? 'none'
   )
 
+// When YouTube had the song cued (ms after navigation start). The player is `ready` then, but autoplay can move it on
+// to `starting` before a frame shows it, so the first phase seen past `loading` counts
+const cuedAt = async (page: Page): Promise<number> => {
+  const handle = await page
+    .waitForFunction(
+      () => {
+        const { marks } = window.__bench
+        return (
+          marks['phase-ready'] ??
+          marks['phase-starting'] ??
+          marks['phase-playing']
+        )
+      },
+      null,
+      { polling: 100, timeout: 30_000 }
+    )
+    .catch(async () =>
+      fail(`the song was never cued (player phase: ${await phase(page)})`)
+    )
+  return (await handle.jsonValue()) ?? Number.NaN
+}
+
 const librarySong = async (ctx: FlowContext): Promise<string> => {
   const { page, origin } = ctx
   const song = need(ctx.picks.library, 'a library song with karaoke')
@@ -589,7 +611,7 @@ const librarySong = async (ctx: FlowContext): Promise<string> => {
   )
   await page.goto(`${origin}/v/${song.id}`, { waitUntil: 'commit' })
   await mark(page, 'player-iframe', 30_000)
-  const readyMs = await mark(page, 'phase-ready', 30_000)
+  const readyMs = await cuedAt(page)
   const timing = await karaoke.catch(() =>
     fail('no karaoke timing request to the lookup service')
   )
@@ -701,7 +723,7 @@ const chartSong = async (ctx: FlowContext): Promise<string> => {
   const song = need(ctx.picks.chart, 'a chart song outside the library')
   await page.goto(`${origin}/v/${song.id}`, { waitUntil: 'commit' })
   await mark(page, 'player-iframe', 30_000)
-  const readyMs = await mark(page, 'phase-ready', 30_000)
+  const readyMs = await cuedAt(page)
   const watch = await page.evaluate(
     () => document.documentElement.dataset.watch !== undefined
   )
