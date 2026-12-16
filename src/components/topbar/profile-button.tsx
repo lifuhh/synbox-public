@@ -6,6 +6,7 @@ import {
   MailIcon,
   MegaphoneIcon,
   MessageSquareIcon,
+  MicVocalIcon,
   ShieldIcon,
   LogOutIcon,
   MonitorDownIcon,
@@ -16,6 +17,10 @@ import { lazy, Suspense, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import {
+  GENERATED_SONGS_PATH,
+  useShowGenerated,
+} from '@/components/library/library'
 import { GoogleMark } from '@/components/shared/google-mark'
 import { NewDot } from '@/components/shared/new-dot'
 import { UserAvatar } from '@/components/shared/user-avatar'
@@ -196,6 +201,7 @@ const ProfileButtonDropdown = () => {
   const hintId = useId()
   const queryClient = useQueryClient()
   const whatsNew = useWhatsNew()
+  const showGenerated = useShowGenerated()
   const { data: me, isPending } = useMe()
   const user = me?.user ?? null
 
@@ -240,6 +246,14 @@ const ProfileButtonDropdown = () => {
                 {whatsNew.unread && <NewDot className='ml-2' />}
               </Link>
             </DropdownMenuItem>
+            {user !== null && (
+              <DropdownMenuItem asChild className='cursor-pointer'>
+                <Link to={GENERATED_SONGS_PATH} onClick={showGenerated}>
+                  <MicVocalIcon className='mr-2 size-5 shrink-0' />
+                  <span>Generated Songs</span>
+                </Link>
+              </DropdownMenuItem>
+            )}
             {me?.quota !== undefined &&
               me.quota.limit !== null &&
               me.quota.request?.status !== 'open' && (
