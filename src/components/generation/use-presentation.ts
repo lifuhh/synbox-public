@@ -19,6 +19,10 @@ const TICK_MS = 100
 // A reconnect after coming back usually takes a fraction of a second; only a longer one is worth a word
 export const RECONNECTING_NOTICE_MS = 600
 
+// Out of touch this long, a song can be dismissed. Not sooner: a press meant for Hide must not drop a song that is
+// only reconnecting
+const DISMISS_AFTER_MS = 10_000
+
 export const isReconnecting = (job: Job, now: number) =>
   job.reconnectingSince !== null &&
   now - job.reconnectingSince >= RECONNECTING_NOTICE_MS
@@ -107,6 +111,9 @@ export const usePresentation = (job: Job | null) => {
   const complete = job.status.kind === 'complete' && cursor.index === lastIndex
   return {
     complete,
+    dismissible:
+      job.reconnectingSince !== null &&
+      now - job.reconnectingSince >= DISMISS_AFTER_MS,
     index,
     overall: overallValue(job.runs, now, complete),
     reconnecting: isReconnecting(job, now),

@@ -13,7 +13,7 @@ import type { Phase, StageId } from './plan'
 import { isStageId, STAGES } from './plan'
 import { beginStage, completePhase, reportFraction } from './progress'
 import type { Job } from './queue'
-import { isActive } from './queue'
+import { isActive, isLost } from './queue'
 
 const rowSchema = z.object({
   createdAt: z.number(),
@@ -115,11 +115,6 @@ const applyRow = (job: Job, row: AccountRow, now: number): Job => {
 const isGoing = (row: AccountRow) =>
   row.status === 'reserved' || row.status === 'running'
 
-// A song this browser streamed and gave up on (it lost the backend for ten minutes) while the ledger still hears
-// it, or heard how it ended
-const lostHere = (job: Job) =>
-  job.status.kind === 'failed' && job.status.code === 'connection_lost'
-
 const mirrorOf = (row: AccountRow): Job => ({
   ahead: 0,
   id: row.id,
@@ -163,7 +158,7 @@ export const mergeAccount = (
       }
     } else if (
       row !== undefined &&
-      lostHere(job) &&
+      isLost(job) &&
       (isGoing(row) || row.status === 'succeeded')
     ) {
       next = applyRow(

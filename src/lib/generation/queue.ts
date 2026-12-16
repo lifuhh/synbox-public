@@ -67,12 +67,64 @@ export const isActive = (job: Job | null) =>
   job !== null &&
   (job.status.kind === 'running' || job.status.kind === 'waiting')
 
+// The backend keeps a finished song's progress this long, and no song runs this long without a report. One last
+// heard of before that is over, however it ended
+export const GONE_MS = 60 * 60_000
+
+// When the list last had news of a job: it started, or one of its stages moved
+export const lastNewsAt = (job: Job) =>
+  Math.max(
+    job.startedAt,
+    ...Object.values(job.runs).flatMap((run) =>
+      run === undefined ? [] : [run.startedAt, run.baseAt, run.doneAt ?? 0]
+    )
+  )
+
+// A song this browser lost touch with while it may have been saved: the failure the ledger (account.ts) or the saved
+// lyrics (store.ts › settleSaved) can still overturn
+export const isLost = (job: Job) =>
+  job.status.kind === 'failed' && job.status.code === 'connection_lost'
+
+// The list with the songs that can't still be running taken out of progress: their bar would go on easing by the
+// clock as if they were. One streamed here reads as lost until its saved lyrics are looked up; one shown from the
+// account leaves, and the account lists it again if it is going. `heardAt`: when a stream last heard the backend
+export const endGone = (
+  jobs: readonly Job[],
+  now: number,
+  heardAt: (id: string) => number = () => 0
+): readonly Job[] => {
+  const isGone = (job: Job) =>
+    job.status.kind === 'running' &&
+    now - Math.max(lastNewsAt(job), heardAt(job.id)) > GONE_MS
+  if (!jobs.some(isGone)) {
+    return jobs
+  }
+  return jobs
+    .filter((job) => !(job.mirror === true && isGone(job)))
+    .map((job) =>
+      isGone(job)
+        ? {
+            ...job,
+            ahead: 0,
+            reconnectingSince: null,
+            status: {
+              at: lastNewsAt(job),
+              code: 'connection_lost',
+              kind: 'failed',
+              message: 'Couldn’t check whether this song finished',
+              retry: true,
+            },
+          }
+        : job
+    )
+}
+
 // What any tab asks of the list. Each is safe to apply twice: a command whose answer was slow may be applied
 // again by the tab that takes over
 export type Command =
   // `replaces`: the failed job a retry takes the place of
   | { type: 'add'; job: Job; replaces: string | null }
-  // Clears a finished song
+  // Clears a finished song, or one whose connection is lost (the panel offers that only after a while)
   | { type: 'dismiss'; id: string }
   // Clears every finished song
   | { type: 'dismiss-all' }
@@ -106,7 +158,11 @@ export const applyCommand = (
       ]
     }
     case 'dismiss': {
-      return jobs.some((job) => job.id === command.id && !isActive(job))
+      return jobs.some(
+        (job) =>
+          job.id === command.id &&
+          (!isActive(job) || job.reconnectingSince !== null)
+      )
         ? jobs.filter((job) => job.id !== command.id)
         : jobs
     }
