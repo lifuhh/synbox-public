@@ -348,18 +348,25 @@ const waitForLive = (sha: string) => {
  * (harness/public/export.ts). Until 2026-11-17 this was a step to remember, and the copy sat 19 days behind.
  * A failing check stops the push, never the release, which is already live
  */
+// The export's exit code for a copy that passed its checks and could not be pushed (export.ts › PUSH_FAILED)
+const PUBLIC_PUSH_FAILED = 2
 const publicCopy = (dir: string) => {
   say('public copy: rebuilding from staging and checking it')
-  const pushed =
-    spawnSync('bun', ['harness/public/export.ts', '--push'], {
-      cwd: dir,
-      stdio: 'inherit',
-    }).status === 0
-  say(
-    pushed
-      ? 'public copy: updated'
-      : 'public copy: NOT updated (the findings are above). Clear each with a rule in harness/public/ or at its source, in a PR into staging, then run: bun harness/public/export.ts --push'
-  )
+  const { status } = spawnSync('bun', ['harness/public/export.ts', '--push'], {
+    cwd: dir,
+    stdio: 'inherit',
+  })
+  if (status === 0) {
+    say('public copy: updated')
+  } else if (status === PUBLIC_PUSH_FAILED) {
+    say(
+      'public copy: NOT updated. Its checks passed and the push was refused (the reason is above). Once that is cleared, run: bun harness/public/export.ts --push'
+    )
+  } else {
+    say(
+      'public copy: NOT updated (the findings are above). Clear each with a rule in harness/public/ or at its source, in a PR into staging, then run: bun harness/public/export.ts --push'
+    )
+  }
 }
 
 /** The local smoke, before anything is built on Netlify; says how many builds the rest will spend */
