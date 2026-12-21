@@ -1,5 +1,11 @@
 [
   {
+    "id": "fixes-mini-bar-song-end",
+    "date": null,
+    "title": "Small Fixes",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "your-generated-songs",
     "date": "2026-12-16",
     "title": "Your Generated Songs",
