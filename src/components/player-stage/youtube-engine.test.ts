@@ -12,6 +12,7 @@ class FakePlayer {
   static last: FakePlayer | null = null
   state: YTStateCode = YTState.Cued
   cued: string[] = []
+  rate = 1
   private readonly events: YTPlayerOptions['events']
   constructor(_element: HTMLElement, options: YTPlayerOptions) {
     this.events = options.events
@@ -31,13 +32,7 @@ class FakePlayer {
     return this.state
   }
   getPlaybackRate() {
-    return 1
-  }
-  setPlaybackRate() {
-    // Not read here
-  }
-  pauseVideo() {
-    // Not read here
+    return this.rate
   }
 }
 
