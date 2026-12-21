@@ -41,6 +41,13 @@ let host: HTMLDivElement | null = null
 let player: YTPlayer | null = null
 let listener: EngineListener | null = null
 let song: Song | null = null
+// A song the player was asked to cue and has not reported cued. Until it does, its state, clock and length are
+// still the song before's, so nothing reads them as this one's (heldSong)
+let cuePending = false
+const cue = (target: YTPlayer, { start, videoId }: Song) => {
+  cuePending = true
+  target.cueVideoById({ startSeconds: start, videoId })
+}
 let building = false
 // Bumped on every rebuild, so a replaced player's late callbacks are dropped
 let generation = 0
@@ -154,6 +161,7 @@ const create = async () => {
   generation += 1
   const mine = generation
   building = true
+  cuePending = false
   const YT = await loadYouTubeIframeApi().catch(() => null)
   if (mine !== generation) {
     return
@@ -187,10 +195,7 @@ const create = async () => {
         listener?.onReady(created)
         // The song asked for may have changed while the player was being built
         if (song !== null && song.videoId !== videoId) {
-          created.cueVideoById({
-            startSeconds: song.start,
-            videoId: song.videoId,
-          })
+          cue(created, song)
         } else {
           listener?.onStateChange(YTState.Cued)
         }
@@ -201,6 +206,9 @@ const create = async () => {
           keepRate(created)
         }
         if (mine === generation) {
+          if (data === YTState.Cued) {
+            cuePending = false
+          }
           listener?.onStateChange(data)
         }
       },
@@ -237,9 +245,10 @@ export const connectEngine = (next: EngineListener) => {
   }
 }
 
-// The song the player holds, and whether it is under way (playing, buffering or paused part-way)
+// The song the player holds, and whether it is under way (playing, buffering or paused part-way). One asked for
+// that the player has not cued yet is not held: what the player reports then is the song before
 export const heldSong = (): { videoId: string; state: YTStateCode } | null => {
-  if (player === null || song === null) {
+  if (player === null || song === null || cuePending) {
     return null
   }
   const state = player.getPlayerState()
@@ -260,7 +269,7 @@ export const loadSong = (videoId: string, start = 0): YTStateCode | null => {
   }
   song = { start, videoId }
   if (player) {
-    player.cueVideoById({ startSeconds: start, videoId })
+    cue(player, song)
   } else if (!building) {
     void create()
   }
