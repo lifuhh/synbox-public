@@ -33,7 +33,7 @@
     "@sentry/react": "^11.8.0",
     "@tanstack/react-query": "^5.104.3",
     "@tanstack/react-virtual": "^3.14.21",
-    "better-auth": "1.7.12",
+    "better-auth": "1.7.16",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "idb-keyval": "6.3.0",
