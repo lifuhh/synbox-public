@@ -1,3 +1,5 @@
+import { cjkFonts } from '@/lib/cjk-fonts'
+
 // Google Fonts splits Noto Sans JP into ~120 unicode-range slices and fetches
 // a slice the first time a glyph from it is drawn. Until it arrives the kanji
 // paints in the fallback font (font-display: swap), then jumps to ours.
@@ -8,6 +10,7 @@
 export const distinctCharacters = (text: string) => [...new Set(text)].join('')
 
 export const loadLyricsFont = async (text: string, chinese: string) => {
+  await cjkFonts()
   await Promise.all([
     document.fonts.load("900 1em 'Noto Sans JP'", distinctCharacters(text)),
     chinese === ''
