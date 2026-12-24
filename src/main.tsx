@@ -4,7 +4,7 @@ import ReactDOM from 'react-dom/client'
 
 import App from './app'
 import ErrorBoundary from './components/shared/error-boundary'
-import { cjkFonts } from './lib/cjk-fonts'
+import { cjkFontsAfterLoad } from './lib/cjk-fonts'
 import { loadErrorReports, reportReactError } from './lib/error-reports'
 import { trackInputModality } from './lib/input-modality'
 import AppRouter from './lib/nav/app-router'
@@ -38,7 +38,7 @@ const root = ReactDOM.createRoot(rootElement, {
 // of drawing placeholders first; index.html's static page shows until then
 // (not a top-level await: that splits the first load into a chunk per shared module)
 const start = async () => {
-  void cjkFonts()
+  cjkFontsAfterLoad()
   await lastDataRestored()
   root.render(
     <AppRouter>
