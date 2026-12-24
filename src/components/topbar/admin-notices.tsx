@@ -1,10 +1,7 @@
 import { FlagIcon, MailIcon, MessageSquareIcon, MusicIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
-import {
-  UNREAD_LABEL,
-  UnreadDot,
-} from '@/components/generation/generation-panel'
+import { UNREAD_LABEL, UnreadDot } from '@/components/generation/unread'
 import { Button } from '@/components/ui/button'
 import { FLOAT_SECTION_LABEL } from '@/components/ui/float'
 import type { AdminNotice } from '@/lib/admin-notices'

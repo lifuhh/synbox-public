@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 
-import GenerationPanel from '@/components/generation/generation-panel'
+import LazyGenerationPanel, {
+  loadGenerationPanel,
+} from '@/components/generation/lazy-generation-panel'
 import {
   BellGlyph,
   CountBadge,
@@ -171,7 +173,7 @@ const PanelBody = ({
         <AdminNoticeList notices={notices} clearable={clearable} />
       )}
       {songs && (
-        <GenerationPanel
+        <LazyGenerationPanel
           job={content.job}
           jobs={content.jobs}
           fixes={content.fixes}
@@ -261,6 +263,13 @@ const Notifications = () => {
   useEffect(() => {
     setOtherNotifications(fixes.length + resolved.length + listedNews)
   }, [fixes.length, resolved.length, listedNews])
+  // The panel's code comes as soon as it has something to show, ahead of the press that opens it
+  const hasSongs = jobs.length + fixes.length + resolved.length > 0
+  useEffect(() => {
+    if (hasSongs) {
+      void loadGenerationPanel()
+    }
+  }, [hasSongs])
 
   const [farewell, setFarewell] = useFarewell(
     going,

@@ -2,6 +2,7 @@ import { Check, MessageSquare, Play, RotateCcw, X } from 'lucide-react'
 import {
   AnimatePresence,
   motion,
+  MotionConfig,
   useAnimationControls,
   useDragControls,
   useReducedMotion,
@@ -45,6 +46,7 @@ import {
   thumbnailOf,
   titleOf,
 } from './surface'
+import { UNREAD_LABEL, UnreadDot } from './unread'
 import { isReconnecting, usePresentation } from './use-presentation'
 import type { Presentation } from './use-presentation'
 
@@ -81,15 +83,6 @@ const Stamp = ({ at, className }: { at: number; className?: string }) => (
     {formatStamp(at)}
   </time>
 )
-
-// Marks what was unread when the panel opened, at the row's left; read out as "Unread" before its name
-export const UnreadDot = ({ className }: { className: string }) => (
-  <span
-    aria-hidden
-    className={cn('absolute size-1.5 rounded-full bg-brand-light', className)}
-  />
-)
-export const UNREAD_LABEL = <span className='sr-only'>Unread: </span>
 
 // Whether the open panel found this row unread (GenerationState.unread)
 const useUnread = (key: string) => useGeneration().unread.includes(key)
@@ -933,32 +926,37 @@ const GenerationPanel = ({
       <SongDetail job={job} view={view} header={!listed} />
     ) : null
   return (
-    <div className='flex flex-col gap-4 p-4'>
-      <DismissAll
-        jobs={jobs}
-        fixes={fixes}
-        onDismissFixes={onDismissFixes}
-        resolved={resolved}
-        onDismissResolved={onDismissResolved}
-      />
-      {listed ? (
-        <SongQueue
+    // Reduce Motion on the device keeps motion's fades and drops its moves and scales
+    <MotionConfig reducedMotion='user'>
+      <div className='flex flex-col gap-4 p-4'>
+        <DismissAll
           jobs={jobs}
-          focusedId={job.id}
-          detail={detail}
-          actionBelow={
-            job.status.kind === 'failed' ||
-            (view?.revealed === true && outcomeOf(job) !== null)
-          }
+          fixes={fixes}
+          onDismissFixes={onDismissFixes}
+          resolved={resolved}
+          onDismissResolved={onDismissResolved}
         />
-      ) : (
-        detail
-      )}
-      {fixes.length > 0 && <FixList fixes={fixes} onDismiss={onDismissFixes} />}
-      {resolved.length > 0 && (
-        <ResolvedList resolved={resolved} onDismiss={onDismissResolved} />
-      )}
-    </div>
+        {listed ? (
+          <SongQueue
+            jobs={jobs}
+            focusedId={job.id}
+            detail={detail}
+            actionBelow={
+              job.status.kind === 'failed' ||
+              (view?.revealed === true && outcomeOf(job) !== null)
+            }
+          />
+        ) : (
+          detail
+        )}
+        {fixes.length > 0 && (
+          <FixList fixes={fixes} onDismiss={onDismissFixes} />
+        )}
+        {resolved.length > 0 && (
+          <ResolvedList resolved={resolved} onDismiss={onDismissResolved} />
+        )}
+      </div>
+    </MotionConfig>
   )
 }
 

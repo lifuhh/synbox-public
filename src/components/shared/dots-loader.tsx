@@ -1,4 +1,4 @@
-import { motion } from 'motion/react'
+import { motion, MotionConfig } from 'motion/react'
 
 import type { CssVars } from '@/types'
 import { cn } from '@/utils/cn'
@@ -35,20 +35,23 @@ const DotsLoader = ({
         className
       )}
       style={loaderVars}>
-      {DOTS.map((i) => (
-        <motion.span
-          key={i}
-          className='size-(--dot-size) rounded-full bg-(--dot-color)'
-          style={dotVars}
-          animate={{ opacity: [1, 0.5, 1], scale: [1, 0.6, 1] }}
-          transition={{
-            delay: i === 1 ? 0.4 : 0,
-            duration: 0.8,
-            ease: 'linear',
-            repeat: Infinity,
-          }}
-        />
-      ))}
+      {/* Reduce Motion on the device keeps the fade and drops the scaling */}
+      <MotionConfig reducedMotion='user'>
+        {DOTS.map((i) => (
+          <motion.span
+            key={i}
+            className='size-(--dot-size) rounded-full bg-(--dot-color)'
+            style={dotVars}
+            animate={{ opacity: [1, 0.5, 1], scale: [1, 0.6, 1] }}
+            transition={{
+              delay: i === 1 ? 0.4 : 0,
+              duration: 0.8,
+              ease: 'linear',
+              repeat: Infinity,
+            }}
+          />
+        ))}
+      </MotionConfig>
     </span>
   )
 }

@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react'
 
+import type { EarlyError } from '@/lib/error-reports'
 import { firstScreenIn } from '@/lib/first-screen'
 import { BE_ADDRESS, LOOKUP_ADDRESS } from '@/lib/synbox-flask/address'
 
@@ -20,6 +21,23 @@ Sentry.init({
   tracePropagationTargets: [BE_ADDRESS, LOOKUP_ADDRESS],
   tracesSampleRate: 1,
 })
+
+const reportCaught = Sentry.reactErrorHandler(() => {
+  // main.tsx logs it; a callback is what marks it handled
+})
+const reportUncaught = Sentry.reactErrorHandler()
+
+// What src/lib/error-reports.ts hands over: React's errors always, the window's only from before Sentry was here
+export const report = (early: EarlyError) => {
+  if (early.from === 'react') {
+    const handler = early.caught ? reportCaught : reportUncaught
+    handler(early.error, early.info)
+    return
+  }
+  Sentry.captureException(early.error, {
+    mechanism: { handled: false, type: 'auto.browser.global_handlers' },
+  })
+}
 
 // Replay is 120 KiB of the first bundle; Sentry's CDN serves it once the first screen is in instead. Its error
 // replays then start recording a moment later, and an error before that has no replay
