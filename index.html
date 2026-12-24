@@ -95,11 +95,10 @@
     <!-- Lyrics and karaoke timing come from the Worker (src/lib/lyrics-api.ts), without cookies: a warm connection takes
          the TLS setup off the first song's lyrics -->
     <link rel="preconnect" href="https://api.synbox.io" crossorigin />
-    <!-- Noto Sans draws the latin lyric lines, and Noto Sans SC the Chinese translations at the lyrics' weight (the
-         Japanese font lacks simplified characters, which fell back to a lighter system font); phones ship neither, so
-         they load like the rest, a unicode-range slice at a time -->
+    <!-- Noto Sans draws the latin lyric lines. The Japanese and Chinese fonts come with the first render
+         (src/lib/cjk-fonts.ts): their stylesheet is 61 KB, and here it held back the first paint -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&family=Noto+Sans:wght@900&family=Noto+Sans+JP:wght@100..900&family=Noto+Sans+SC:wght@400..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&family=Noto+Sans:wght@900&display=swap"
       rel="stylesheet" />
     <!-- The home page's. netlify/edge-functions/page-head.ts rewrites these for every other page -->
     <link rel="canonical" href="https://synbox.io/" />

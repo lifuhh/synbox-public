@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 
+import { cjkFonts } from '@/lib/cjk-fonts'
 import { firstScreenIn } from '@/lib/first-screen'
 
 // The web fonts come a slice of characters at a time (unicode-range), each loaded when a character from it first
@@ -31,6 +32,7 @@ export const useTitleFonts = (text: string) => {
     if (text !== '' && !savesData()) {
       void (async () => {
         await firstScreenIn()
+        await cjkFonts()
         if (!left) {
           loadFonts(text)
         }

@@ -1,11 +1,11 @@
 import './polyfills'
-import './instrument'
-import { reactErrorHandler } from '@sentry/react'
-import { MotionConfig } from 'motion/react'
+import './lib/early-errors'
 import ReactDOM from 'react-dom/client'
 
 import App from './app'
 import ErrorBoundary from './components/shared/error-boundary'
+import { cjkFontsAfterLoad } from './lib/cjk-fonts'
+import { loadErrorReports, reportReactError } from './lib/error-reports'
 import { trackInputModality } from './lib/input-modality'
 import AppRouter from './lib/nav/app-router'
 import { lastDataRestored } from './lib/react-query/query-client'
@@ -22,30 +22,34 @@ if (rootElement === null) {
 }
 
 const root = ReactDOM.createRoot(rootElement, {
-  onCaughtError: reactErrorHandler((caught: unknown, errorInfo) => {
-    console.error('Uncaught error:', caught, errorInfo)
-  }),
-  onRecoverableError: reactErrorHandler(),
-  onUncaughtError: reactErrorHandler(),
+  onCaughtError: (caught, info) => {
+    reportReactError(caught, info, true)
+    console.error('Uncaught error:', caught, info)
+  },
+  onRecoverableError: (error, info) => {
+    reportReactError(error, info, false)
+  },
+  onUncaughtError: (error, info) => {
+    reportReactError(error, info, false)
+  },
 })
 
 // The first render waits (150ms at most) for the lists kept from the last visit, so the app opens on them instead
 // of drawing placeholders first; index.html's static page shows until then
 // (not a top-level await: that splits the first load into a chunk per shared module)
 const start = async () => {
+  cjkFontsAfterLoad()
   await lastDataRestored()
   root.render(
     <AppRouter>
       <QueryProvider>
         <ErrorBoundary>
-          {/* Reduce Motion on the device keeps motion's fades and drops its moves and scales */}
-          <MotionConfig reducedMotion='user'>
-            <App />
-          </MotionConfig>
+          <App />
         </ErrorBoundary>
       </QueryProvider>
     </AppRouter>
   )
+  void loadErrorReports()
   // How the app was opened, for its owner (lib/usage.ts); loaded after the first render, so the first load doesn't
   // carry it
   trackAppOpenLater()

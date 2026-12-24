@@ -17,6 +17,11 @@ import { defineConfig, lazyPlugins, loadEnv } from 'vite-plus'
 import { handleLyrics } from './dev/lyrics-proxy'
 import { handleYoutube } from './netlify/youtube-proxy'
 
+// What Rolldown hands a chunk group's name function
+interface ChunkingContext {
+  getModuleInfo: (id: string) => { importedIds: string[] } | null
+}
+
 // A git worktree has no env file of its own, so every checkout reads the main checkout's
 const envDir = (() => {
   try {
@@ -111,6 +116,22 @@ const LIBRARY_SONGS_PROXY = {
 // an import can't, since a chunk's modules run before the entry's own code
 const ZOD_JITLESS = '(globalThis.__zod_globalConfig ??= {}).jitless = true;'
 
+// The first load as one file. Left to itself the bundler gives each module shared with a lazy page a file of its own:
+// 32 files for the first load, and on a slow phone the first paint waits on every one
+const FIRST_LOAD = new Set<string>()
+const firstLoadChunk = (id: string, ctx: ChunkingContext): string | null => {
+  if (FIRST_LOAD.size === 0) {
+    // A Set visits what is added while it is walked, so this reaches every module main.tsx imports statically
+    FIRST_LOAD.add(path.resolve(import.meta.dirname, 'src/main.tsx'))
+    for (const known of FIRST_LOAD) {
+      for (const imported of ctx.getModuleInfo(known)?.importedIds ?? []) {
+        FIRST_LOAD.add(imported)
+      }
+    }
+  }
+  return FIRST_LOAD.has(id) ? 'first-load' : null
+}
+
 export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1000,
@@ -124,7 +145,12 @@ export default defineConfig({
         }
         handler(level, log)
       },
-      output: { banner: ZOD_JITLESS },
+      output: {
+        banner: ZOD_JITLESS,
+        codeSplitting: {
+          groups: [{ debugName: 'first-load', name: firstLoadChunk }],
+        },
+      },
     },
     // Maps go to Sentry, not to the deployed site
     sourcemap: uploadsSourcemaps ? 'hidden' : false,

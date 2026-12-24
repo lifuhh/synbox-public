@@ -1,10 +1,7 @@
 import { MegaphoneIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
-import {
-  UNREAD_LABEL,
-  UnreadDot,
-} from '@/components/generation/generation-panel'
+import { UNREAD_LABEL, UnreadDot } from '@/components/generation/unread'
 import { useGeneration } from '@/lib/generation/store'
 import { entryDate, whatsNewPath } from '@/lib/whats-new'
 import type { WhatsNewEntry } from '@/lib/whats-new'
