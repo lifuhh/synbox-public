@@ -35,6 +35,7 @@ import { shortcutFor } from './shortcuts'
 import type { PlayerAction } from './shortcuts'
 import { StageControls, stepSpeed } from './stage-controls'
 import { useIdle } from './use-idle'
+import { useRepeat } from './use-repeat'
 import type { SeekFlash } from './use-stage-taps'
 import { TAP_SEEK_SEC, useStageTaps } from './use-stage-taps'
 import type {
@@ -103,7 +104,7 @@ const usePublishStage = (
   immersive: boolean,
   onEnded: (() => void) | undefined
 ) => {
-  // The song played to its end (not looping): the page decides what plays next
+  // The song played to its end (not repeating): the page decides what plays next
   const onEndedRef = useRef(onEnded)
   useLayoutEffect(() => {
     onEndedRef.current = onEnded
@@ -413,16 +414,16 @@ export const PlayerStage = ({
     setAutoplayMuted(false)
     setStoredVolume(next)
   }
-  const [loop, setLoop] = useState(false)
+  const repeat = useRepeat(videoId)
   const { fullscreen, immersive, setImmersive, shown, toggleFullscreen } =
     useFullscreen()
   const player = useYouTubePlayer({
-    loop,
     onBlocked: () => {
       setAutoplayMuted(true)
     },
     onEvent,
     quirks,
+    repeat,
     videoId,
     volume,
   })
@@ -807,8 +808,8 @@ export const PlayerStage = ({
       <StageControls
         player={flashingPlayer}
         visible={controlsVisible}
-        loop={loop}
-        onLoopChange={setLoop}
+        repeat={repeat.mode}
+        onCycleRepeat={repeat.handleCycle}
         fullscreen={shown}
         onToggleFullscreen={toggleFullscreen}
         theater={theater}

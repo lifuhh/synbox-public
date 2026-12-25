@@ -31,7 +31,7 @@ import {
 import type { ReactNode } from 'react'
 
 import { STAGE_DISC } from '@/components/lyrics-display/rail-button'
-import { TheaterIcon } from '@/components/svgicons'
+import { RepeatOnceIcon, TheaterIcon } from '@/components/svgicons'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +42,7 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { minimisePlayer } from '@/components/watch/use-drag-to-minimise'
 import { playbackRateAtom, playerSurfaceAtom } from '@/context/atoms'
+import type { RepeatMode } from '@/context/atoms'
 import { useArmed } from '@/hooks/use-armed'
 import { useLandscapeLock } from '@/hooks/use-landscape-lock'
 import { autoplayAtom } from '@/lib/listening/store'
@@ -279,8 +280,8 @@ const SpeedMenu = ({
 interface StageControlsProps {
   player: StagePlayer
   visible: boolean
-  loop: boolean
-  onLoopChange: (loop: boolean) => void
+  repeat: RepeatMode
+  onCycleRepeat: () => void
   fullscreen: boolean
   onToggleFullscreen: () => void
   // Theater is offered on a wide watch page only
@@ -672,8 +673,8 @@ const MinimiseButton = ({ visible }: Pick<StageControlsProps, 'visible'>) => {
 export const StageControls = ({
   player,
   visible,
-  loop,
-  onLoopChange,
+  repeat,
+  onCycleRepeat,
   fullscreen,
   onToggleFullscreen,
   theater,
@@ -887,12 +888,14 @@ export const StageControls = ({
                 className={cn(SPEED_IN_BAR, !watch && 'touch:hidden')}
               />
               <IconButton
-                label='Loop'
-                active={loop}
-                onClick={() => {
-                  onLoopChange(!loop)
-                }}>
-                <RepeatIcon className='size-5' />
+                label={repeat === 'once' ? 'Repeat Once' : 'Repeat'}
+                active={repeat !== 'off'}
+                onClick={onCycleRepeat}>
+                {repeat === 'once' ? (
+                  <RepeatOnceIcon className='size-5' />
+                ) : (
+                  <RepeatIcon className='size-5' />
+                )}
               </IconButton>
               <IconButton
                 label='Zoom to Fill'

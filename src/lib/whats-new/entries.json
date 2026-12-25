@@ -1,5 +1,13 @@
 [
   {
+    "id": "repeat-once",
+    "date": null,
+    "title": "Repeat Once",
+    "items": [
+      "Press Repeat twice in the player to hear a song one more time, then go on to the next"
+    ]
+  },
+  {
     "id": "faster-first-visit",
     "date": "2026-12-25",
     "title": "Faster First Visit",

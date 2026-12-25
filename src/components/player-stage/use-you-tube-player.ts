@@ -13,6 +13,7 @@ import { YTState } from '@/lib/youtube/iframe-api'
 
 import { holdReading, NO_READING } from './player-reading'
 import { clampSeek } from './seek-steps'
+import type { useRepeat } from './use-repeat'
 import {
   connectEngine,
   heldSong,
@@ -44,7 +45,8 @@ interface UseYouTubePlayerOptions {
   videoId: string
   quirks: YouTubeQuirks
   volume: PlayerVolume
-  loop: boolean
+  // What the song's end leads to, and the time while it is short of it (use-repeat.ts)
+  repeat: Pick<ReturnType<typeof useRepeat>, 'atEnd' | 'beforeEnd'>
   onEvent?: (message: string) => void
   // The browser refused to start the song with sound, so it plays muted
   onBlocked?: () => void
@@ -154,7 +156,7 @@ export const useYouTubePlayer = ({
   videoId,
   quirks,
   volume,
-  loop,
+  repeat,
   onEvent,
   onBlocked,
 }: UseYouTubePlayerOptions) => {
@@ -173,10 +175,10 @@ export const useYouTubePlayer = ({
   const carriedOnUntilRef = useRef(0)
 
   // Read inside long-lived YouTube callbacks without re-creating the player
-  const latest = useRef({ loop, onBlocked, onEvent, quirks })
+  const latest = useRef({ onBlocked, onEvent, quirks, repeat })
   useLayoutEffect(() => {
     phaseRef.current = phase
-    latest.current = { loop, onBlocked, onEvent, quirks }
+    latest.current = { onBlocked, onEvent, quirks, repeat }
   })
 
   const log = useCallback((message: string) => {
@@ -414,6 +416,15 @@ export const useYouTubePlayer = ({
           player?.playVideo()
           return
         }
+        // A tab in the background draws no frames, so the end guard misses the end and YouTube reports it
+        if (
+          state === YTState.Ended &&
+          latest.current.repeat.atEnd() !== 'over'
+        ) {
+          player?.seekTo(0, true)
+          player?.playVideo()
+          return
+        }
         if (state === YTState.Buffering || state === YTState.Playing) {
           clearTimeout(startCheckRef.current)
         }
@@ -544,10 +555,11 @@ export const useYouTubePlayer = ({
         phaseRef.current.kind === 'playing' &&
         time >= duration - guard
       ) {
-        if (latest.current.loop) {
-          log('end guard: loop')
+        const end = latest.current.repeat.atEnd()
+        if (end === 'restart') {
+          log('end guard: repeat')
           player.seekTo(0, true)
-        } else {
+        } else if (end === 'over') {
           log('end guard: stop')
           stoppedByGuardRef.current = true
           flushSync(() => {
@@ -555,6 +567,8 @@ export const useYouTubePlayer = ({
           })
           player.pauseVideo()
         }
+      } else if (time < duration - guard) {
+        latest.current.repeat.beforeEnd(time)
       }
       for (const listener of frameListeners.current) {
         listener(time)

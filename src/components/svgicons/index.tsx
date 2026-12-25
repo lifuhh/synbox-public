@@ -57,6 +57,29 @@ export const TheaterIcon = ({
   </svg>
 )
 
+// Repeat Once: Lucide's Repeat with a 1 at its top right, where the upper arrowhead was, as YouTube's. The rest of
+// the loop keeps Repeat's own lines, so only that corner changes when one replaces the other
+export const RepeatOnceIcon = ({
+  className,
+  ...props
+}: ComponentProps<'svg'>) => (
+  <svg
+    xmlns='http://www.w3.org/2000/svg'
+    viewBox='0 0 24 24'
+    fill='none'
+    stroke='currentColor'
+    strokeWidth={2}
+    strokeLinecap='round'
+    strokeLinejoin='round'
+    className={className}
+    {...props}>
+    <path d='M3 11v-1a4 4 0 0 1 4-4h6' />
+    <path d='m7 22-4-4 4-4' />
+    <path d='M21 14a4 4 0 0 1-4 4H3' />
+    <path d='m17.5 4 2.5-1.5V10' />
+  </svg>
+)
+
 // Two things trading places, in Lucide's line style (24px, 2px stroke): one curved line with a head at each end,
 // each pointing at the thing beside it. Drawn opening up, for two things side by side above it; a quarter turn serves
 // a pair one above the other, opening toward them

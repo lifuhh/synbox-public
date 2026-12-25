@@ -499,4 +499,10 @@ export const playerVolumeAtom = atomWithStorage('playerVolume', {
 // song slowed without having asked. The player's Playback Speed sets it, with the engine (setEngineRate)
 export const playbackRateAtom = atom(1)
 
+// Repeat, for the song it was pressed on: over and over, or one more time (player-stage/use-repeat.ts)
+export type RepeatMode = 'off' | 'forever' | 'once'
+export const repeatAtom = atom<{ videoId: string; mode: RepeatMode } | null>(
+  null
+)
+
 export const currentVideoAtom = atom<CurrentPlayingInfo | null>(null)

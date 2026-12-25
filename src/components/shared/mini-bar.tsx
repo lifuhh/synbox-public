@@ -9,6 +9,7 @@ import {
 import type { RefObject } from 'react'
 import { useNavigate } from 'react-router'
 
+import { useRepeat } from '@/components/player-stage/use-repeat'
 import {
   connectEngine,
   floatEngine,
@@ -196,6 +197,7 @@ const MiniPlayer = ({
   }, [])
 
   const advance = useAdvance(song)
+  const repeat = useRepeat(song.videoId)
   useListenHere(song, startedHere)
   // The song is over (YouTube's end, or the guard's stop just before it): the next one plays here, if any
   const stoppedByGuard = useRef(false)
@@ -210,9 +212,9 @@ const MiniPlayer = ({
     playWhenCued.current = true
     loadSong(next.videoId)
   }
-  const latest = useRef({ finish })
+  const latest = useRef({ finish, repeat })
   useLayoutEffect(() => {
-    latest.current = { finish }
+    latest.current = { finish, repeat }
   })
 
   // A song that plays muted here (the browser refused sound when it started, or the listener muted it on the
@@ -256,7 +258,12 @@ const MiniPlayer = ({
           }
           setPhase('paused')
         } else if (state === YTState.Ended) {
-          latest.current.finish()
+          if (latest.current.repeat.atEnd() === 'over') {
+            latest.current.finish()
+          } else {
+            player.current?.seekTo(0, true)
+            player.current?.playVideo()
+          }
         }
       },
     })
@@ -290,10 +297,19 @@ const MiniPlayer = ({
         progress = time / duration
         // Stopped a moment before the end, as the stage is, so YouTube's end screen never shows in the thumbnail
         if (playing && time >= duration - DEFAULT_YOUTUBE_QUIRKS.endGuardSec) {
-          stoppedByGuard.current = true
-          p.pauseVideo()
-          latest.current.finish()
-          return
+          const end = latest.current.repeat.atEnd()
+          if (end === 'over') {
+            stoppedByGuard.current = true
+            p.pauseVideo()
+            latest.current.finish()
+            return
+          }
+          if (end === 'restart') {
+            p.seekTo(0, true)
+          }
+          progress = 0
+        } else {
+          latest.current.repeat.beforeEnd(time)
         }
       }
       line.current?.style.setProperty('scale', `${progress} 1`)
