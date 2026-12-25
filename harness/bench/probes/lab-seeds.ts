@@ -11,6 +11,24 @@ const DAY = 24 * HOUR
 
 type Role = 'user' | 'admin'
 
+/** The signed-in listener's /api/me answer */
+export const BENCH_ACCOUNT = {
+  quota: {
+    limit: 5,
+    request: null,
+    resetsAt: '2099-01-01T00:00:00.000Z',
+    used: 2,
+  },
+  timeZone: 'UTC',
+  user: {
+    email: 'listener@example.com',
+    id: 'bench',
+    image: null,
+    name: 'Bench',
+    role: 'user',
+  },
+}
+
 const ME: Record<Role, unknown> = {
   admin: {
     quota: {
@@ -28,22 +46,7 @@ const ME: Record<Role, unknown> = {
       role: 'admin',
     },
   },
-  user: {
-    quota: {
-      limit: 5,
-      request: null,
-      resetsAt: '2099-01-01T00:00:00.000Z',
-      used: 2,
-    },
-    timeZone: 'UTC',
-    user: {
-      email: 'listener@example.com',
-      id: 'bench',
-      image: null,
-      name: 'Bench',
-      role: 'user',
-    },
-  },
+  user: BENCH_ACCOUNT,
 }
 
 // An empty library, as the auth Worker answers a new account
