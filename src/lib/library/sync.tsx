@@ -163,15 +163,13 @@ export const LibrarySync = () => {
     void sync()
   }, [userId, store, sync])
 
-  // Another tab signed out, or in to another account: this one asks who is signed in now
+  // The library changed hands in another tab (a sign-in or Sign Out there): this one asks who is signed in now
   useEffect(
     () =>
       store.sub(libraryOwnerAtom, () => {
         const account = accountNow()
-        if (
-          account.state === 'user' &&
-          account.me.user.id !== store.get(libraryOwnerAtom)
-        ) {
+        const id = account.state === 'user' ? account.me.user.id : null
+        if (account.state !== 'unknown' && id !== store.get(libraryOwnerAtom)) {
           void recheckAccount()
         }
       }),
