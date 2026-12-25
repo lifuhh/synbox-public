@@ -1,3 +1,5 @@
+import { cjkFonts } from '@/lib/cjk-fonts'
+
 // Background downloads (other pages' code, the gallery's fonts, the app shell's offline copy, error replays) wait
 // for the first screen. Started on a timer instead, they shared a slow connection with the lists and pictures the
 // visitor was waiting for: on slow 4G the gallery's fonts began with the first thumbnails, which then finished at a
@@ -8,6 +10,8 @@ const OPENING_MS = 4000
 const POLL_MS = 500
 // Stops asking after 30 s: something on screen that never finishes loading must not hold the rest back for good
 const MAX_POLLS = 60
+// Nor does a font stylesheet that neither arrives nor fails
+const SHEET_MS = 10_000
 
 const wait = async (ms: number) => {
   // oxlint-disable-next-line promise/avoid-new -- turns setTimeout into a promise
@@ -65,15 +69,22 @@ const appDrawn = () => {
   )
 }
 
+// The fonts of the text on the page: they start once their stylesheet is in, and the gallery's batch of 70 files,
+// started beside them, held the visible titles in the device's font until the whole batch was down (22 s on slow 4G)
+const fontsLoading = () =>
+  'fonts' in document && document.fonts.status === 'loading'
+
 const settle = async () => {
   await pageLoaded()
+  await Promise.race([cjkFonts(), wait(SHEET_MS)])
   await wait(Math.max(0, OPENING_MS - performance.now()))
   // Two looks in a row with nothing loading: between one list's placeholders leaving and its pictures starting,
   // a single look can find the screen idle
   let idle = 0
   for (let polls = 0; polls < MAX_POLLS; polls += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one look at a time, half a second apart
-    idle = appDrawn() && !(await loadingOnScreen()) ? idle + 1 : 0
+    const loading = fontsLoading() || (await loadingOnScreen())
+    idle = appDrawn() && !loading ? idle + 1 : 0
     if (idle === 2) {
       return
     }
@@ -84,7 +95,8 @@ const settle = async () => {
 
 let settled: Promise<void> | undefined
 
-// Resolves once the page has loaded and nothing on screen is still loading; at once on every later call
+// Resolves once the page has loaded and nothing on screen is still loading, its fonts included; at once on every later
+// call
 export const firstScreenIn = async () => {
   settled ??= settle()
   await settled

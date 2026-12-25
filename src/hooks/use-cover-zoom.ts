@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 import type { CoverFit } from '@/lib/cover-zoom'
+import { firstScreenIn } from '@/lib/first-screen'
 
 const STORE = 'synbox:cover-fit'
 const UNCHANGED: CoverFit = { x: 0, y: 0, zoom: 1 }
@@ -57,14 +58,24 @@ const measure = async (src: string) => {
   }
 }
 
+/** Measures the picture at `src` unless it has been. Called as a card's picture arrives, so its bars go at once */
+export const readCover = (src: string) => {
+  if (!known.has(src) && !asked.has(src)) {
+    asked.add(src)
+    void measure(src)
+  }
+}
+
 /** How the picture at `src` fills a 16:9 frame with no black bars (`lib/cover-zoom.ts`): unchanged until it is
  *  measured */
 export const useCoverFit = (src: string): CoverFit => {
+  // Every card asks, and most are out of view: measured at once, their pictures shared the connection with the
+  // ones on screen
   useEffect(() => {
-    if (!known.has(src) && !asked.has(src)) {
-      asked.add(src)
-      void measure(src)
-    }
+    void (async () => {
+      await firstScreenIn()
+      readCover(src)
+    })()
   }, [src])
 
   return useSyncExternalStore(subscribe, () => known.get(src) ?? UNCHANGED)
