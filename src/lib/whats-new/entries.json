@@ -1,5 +1,11 @@
 [
   {
+    "id": "fixes-tab-bar-growth",
+    "date": null,
+    "title": "Small Fixes",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "faster-first-visit",
     "date": "2026-12-25",
     "title": "Faster First Visit",

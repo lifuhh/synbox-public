@@ -6,6 +6,8 @@ import { playerChromeOpenAtom, playerSurfaceAtom } from '@/context/atoms'
 import { useArmed } from '@/hooks/use-armed'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useAccess } from '@/lib/auth'
+import { navSettled } from '@/lib/nav/app-router'
+import { isRestoringScroll } from '@/lib/nav/scroll-memory'
 import { onEmptyBar, topTap } from '@/lib/top-tap'
 import { cn } from '@/utils/cn'
 
@@ -144,7 +146,9 @@ const TopBar = () => {
         Math.max(box.scrollTop, 0),
         box.scrollHeight - box.clientHeight
       )
-      const run = runs.get(box) ?? { dir: 0, from: top, last: top }
+      // A page put back at its place (scroll-memory.ts) jumps there again as its content loads: no travel either
+      const known = isRestoringScroll() ? undefined : runs.get(box)
+      const run = known ?? { dir: 0, from: top, last: top }
       runs.set(box, run)
       const turned = turnAfter(run, top)
       if (top <= TOP_SLACK_PX) {
@@ -168,14 +172,39 @@ const TopBar = () => {
   const scrolledMode = modeOn(bar, pathname)
   const mode = pointerFine && scrolledMode === 'hidden' ? 'shown' : scrolledMode
   // The state goes on <html> (data-topbar-state), where the bar's slide, a stuck row's slide and the top scrim all
-  // read it, so the three start in the same frame. Set before paint, in the same frame as the bar's render
+  // read it, so the three start in the same frame. Set before paint, in the same frame as the bar's render, except
+  // that bars hidden on the page being left come back once the page change is over: they hold still through it, then
+  // move once, live. Moving during it, the tab bar grew under a fading picture of its small self
   const state = isVideoPlayer ? null : mode
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (state === null) {
-      delete root.dataset.topbarState
+    let stale = false
+    const apply = () => {
+      if (stale) {
+        return
+      }
+      if (state === null) {
+        delete root.dataset.topbarState
+      } else {
+        root.dataset.topbarState = state
+      }
+    }
+    const comesBack =
+      root.dataset.topbarState === 'hidden' &&
+      state !== null &&
+      state !== 'hidden'
+    const settled = comesBack ? navSettled() : null
+    const applyAfter = async () => {
+      await settled
+      apply()
+    }
+    if (settled === null) {
+      apply()
     } else {
-      root.dataset.topbarState = state
+      void applyAfter()
+    }
+    return () => {
+      stale = true
     }
   }, [state])
   // The bar's empty space takes a tap back to the page's top, or reloads a page already there: a pointer
