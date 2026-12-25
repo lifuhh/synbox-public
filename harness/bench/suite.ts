@@ -45,6 +45,7 @@ import {
   THEATER_MOTION_FINDINGS,
   theaterMotionAudit,
 } from './probes/theater-motion'
+import { UPDATE_SONG_FINDINGS, updateSongAudit } from './probes/update-song'
 import type { Benchmark, BenchScope, MetricSpec } from './types'
 
 const ms = (key: string, gate = true, floor = 30, pct = 0.1): MetricSpec => ({
@@ -130,6 +131,14 @@ const PAGE_CHANGE = [
 ]
 /** The tabs, which load the mini bar: it is on every tab page, in no route's own code */
 const TAB_BAR = 'src/components/shared/tab-bar.tsx'
+
+/** What swaps a new version of the app in, and what holds it back while a song is under way */
+const UPDATE_PATH = [
+  'src/lib/pwa.ts',
+  'src/lib/nav/app-router.tsx',
+  'src/lib/listening/store.tsx',
+  'src/components/shared/tab-bar.tsx',
+]
 
 /**
  * Lighthouse's mobile lab: a mid-range phone on slow 4G, where load regressions show first. The service worker is
@@ -629,6 +638,18 @@ export const SUITE: Benchmark[] = [
     surface: PWA_PORTRAIT.surface,
     title:
       'A song across the player page and the mini bar in the installed app (WebKit, 390×844), YouTube played by a stand-in: ends that don’t lead to exactly one next song, a song that never starts or failed offline left as it is, Pause shown over silence, and trips to the bar and back that jump, reload, mute, stop or count the song again',
+  },
+  {
+    // A new version of the app waiting while a song plays, on the real service worker (probes/update-song.ts): it
+    // never cuts the song off, goes in once the song is paused, and the mini bar comes back as it was
+    id: 'update-song',
+    metrics: UPDATE_SONG_FINDINGS.map((key) => count(key)),
+    run: updateSongAudit,
+    runs: 1,
+    scope: probe('update-song', ['/', '/you', PLAYER], UPDATE_PATH),
+    surface: PWA_PORTRAIT.surface,
+    title:
+      'An app update waiting in the installed app (WebKit, 390×844) with a song under way: songs cut off by the update’s page load, updates not taken once the song is paused, songs or their place lost from the mini bar after it',
   },
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending
