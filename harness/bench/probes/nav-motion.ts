@@ -1,7 +1,8 @@
 // Page changes on a phone, frame by frame (the installed app: WebKit, 390×844). src/lib/nav/app-router.tsx runs each
 // page change as a view transition of the kind src/lib/nav/transition-kind.ts picks, and src/globals.css ›
 // html[data-nav] draws it. The audit warms the pages' code, then records three changes: You → About by a tap
-// (`push`), Back (`pop`, history.back() in the page) and You → Search by a tap on the tab (`fade`).
+// (`push`), Back (`pop`, history.back() in the page) and You → About under Reduce Motion (`fade`). The tabs
+// don't pass here: probes/dock-nav.ts watches them.
 //
 // What it reads. Headless WebKit never draws the incoming side of a named snapshot in a screenshot, so nothing here
 // looks at pixels. An init script wraps document.startViewTransition (as probes/theater-motion.ts does) and, every
@@ -880,24 +881,25 @@ const PASSES: {
   {
     kind: 'push',
     shows: '[data-page-content] h1',
-    tap: '[data-page-content] a[href="/about"]',
+    tap: '[data-page-content] a[href="/about"]:not([data-kept-hidden] *)',
     to: '/about',
   },
   {
     kind: 'pop',
-    shows: '[data-page-content] a[href="/about"]',
+    shows: '[data-page-content] a[href="/about"]:not([data-kept-hidden] *)',
     tap: null,
     to: HOME,
   },
   {
+    // You → About under Reduce Motion, which fades where it would slide
     kind: 'fade',
-    shows: '[data-page-content] input',
-    tap: '[data-tab-nav] a[href="/search"]',
-    to: '/search',
+    shows: '[data-page-content] h1',
+    tap: '[data-page-content] a[href="/about"]:not([data-kept-hidden] *)',
+    to: '/about',
   },
 ]
 const TO_HOME = {
-  shows: '[data-page-content] a[href="/about"]',
+  shows: '[data-page-content] a[href="/about"]:not([data-kept-hidden] *)',
   tap: '[data-tab-nav] a[href="/you"]',
   to: HOME,
 }
@@ -949,7 +951,10 @@ const arrived = async (page: Page, to: string, shows: string) => {
   )
 }
 
-const go = async (page: Page, tap: string | null) => {
+const go = async (page: Page, tap: string | null, kind?: Kind) => {
+  await page.emulateMedia({
+    reducedMotion: kind === 'fade' ? 'reduce' : 'no-preference',
+  })
   if (tap !== null) {
     await page.locator(tap).tap()
     return
@@ -974,7 +979,7 @@ export const navRun = async (
     // Every change once unrecorded, so no page's code or data loads inside a measured one
     for (const pass of [...PASSES, TO_HOME]) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one page change after the other
-      await go(page, pass.tap)
+      await go(page, pass.tap, 'kind' in pass ? pass.kind : undefined)
       // oxlint-disable-next-line eslint/no-await-in-loop -- one page change after the other
       await arrived(page, pass.to, pass.shows)
     }
@@ -994,7 +999,7 @@ export const navRun = async (
       for (const pass of PASSES) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- one page change after the other
         const recorded = await record(page, async () => {
-          await go(page, pass.tap)
+          await go(page, pass.tap, pass.kind)
         })
         recordings[pass.kind] = recorded
         // oxlint-disable-next-line eslint/no-await-in-loop -- one page change after the other
