@@ -7,10 +7,11 @@ import LoadError from '@/components/shared/load-error'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAutoAdvance } from '@/hooks/use-auto-advance'
-import { useCoverFit } from '@/hooks/use-cover-zoom'
+import { readCover, useCoverFit } from '@/hooks/use-cover-zoom'
 import { useLoopingCarousel } from '@/hooks/use-looping-carousel'
 import { loopCopies } from '@/lib/carousel-motion'
 import { useGetLandingPagePlaylist } from '@/lib/react-query/queries-and-mutations'
+import { useTitleFonts } from '@/lib/title-fonts'
 import type { CssVars, formattedYoutubeVideoItemForCarousel } from '@/types'
 
 const SKELETON_CARDS = 5
@@ -50,6 +51,9 @@ const Cover = ({
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={priority ? 'high' : 'auto'}
       data-bench='carousel-cover'
+      onLoad={() => {
+        readCover(item.thumbnailUrl)
+      }}
       style={fit}
       className='unselectable size-full transform-[scale(var(--cover-zoom))_translate(var(--cover-x),var(--cover-y))] object-cover transition-transform duration-500 group-hover:scale-104 motion-reduce:transition-none'
     />
@@ -84,8 +88,9 @@ const Card = ({
       </span>
     </span>
     {/* Two title lines and the channel's, however long the title, so every card (and the loading one) is
-        the same height and the row matches the charts beside it */}
-    <span className='mt-4 flex h-19 flex-col gap-1.5'>
+        the same height and the row matches the charts beside it. Rendered only near the view: laid out at once,
+        the hidden titles asked for most of the Japanese font's files, ahead of what the visible ones need */}
+    <span className='mt-4 flex h-19 flex-col gap-1.5 [content-visibility:auto]'>
       <span className='line-clamp-2 text-base leading-6 font-semibold carousel-title'>
         {item.title}
       </span>
@@ -136,6 +141,7 @@ const SongHighlightCarousel = () => {
   const [area, setArea] = useState<HTMLElement | null>(null)
   const songs = playlistData ?? []
   const count = songs.length
+  useTitleFonts(songs.map((song) => `${song.title}${song.channel}`).join(''))
   const copies = loopCopies(count, LOOP_BUFFER)
   const home = ((copies - 1) / 2) * count
   const { advance, settled, step } = useLoopingCarousel(track, count, copies)
