@@ -50,8 +50,14 @@ export const autoplayAtom = atomWithStorage(
   syncedStorage(),
   { getOnInit: true }
 )
-// The song opened last in this visit, for the installed app's bar that takes you back to it
-export const resumeSongAtom = atom<ListSong | null>(null)
+// The song opened last in this visit, for the installed app's bar that takes you back to it. Kept for the tab's
+// life, so the bar is back after an update's reload
+export const resumeSongAtom = atomWithStorage<ListSong | null>(
+  'listeningResume',
+  null,
+  createJSONStorage(() => sessionStorage),
+  { getOnInit: true }
+)
 // The song on the player page, else the one the bar holds: what the lists around a song know it by
 export const songAtHandAtom = atom(
   (get): ListSong | null => get(currentVideoAtom) ?? get(resumeSongAtom)

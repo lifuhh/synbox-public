@@ -6,7 +6,8 @@
     "items": [
       "Press Repeat twice in the player to hear a song one more time, then go on to the next",
       "Open Synbox offline and you’re still signed in, with your library",
-      "In the mini player, a song that gets stuck tries again by itself, then shows Retry"
+      "In the mini player, a song that gets stuck tries again by itself, then shows Retry",
+      "A song you’re playing keeps going when Synbox updates"
     ]
   },
   {

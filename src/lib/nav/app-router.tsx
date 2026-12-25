@@ -8,7 +8,7 @@ import {
 } from 'react-router'
 import type { Location } from 'react-router'
 
-import { isInstalledPhone } from '@/lib/pwa'
+import { isInstalledPhone, openOnNewVersion } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
 
 import { rememberScroll, restoreScroll } from './scroll-memory'
@@ -88,6 +88,12 @@ const go = history.go.bind(history)
 history.go = (delta) => {
   appAskedAt = performance.now()
   go(delta)
+}
+const push = history.push.bind(history)
+history.push = (to, state) => {
+  if (!openOnNewVersion(history.createHref(to))) {
+    push(to, state)
+  }
 }
 
 // Runs `commit` (the new page's render) inside a view transition of that kind. The attribute goes when it is

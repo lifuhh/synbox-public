@@ -8,7 +8,7 @@
     "account-state-*": "0 since 2026-12-26 (fix/account-state: one account value, and a library only Sign Out or another account clears). Before: signedOutPages 3, lostSongs 1 and lostChanges 1 on 2026-12-26 (chore/account-state-audit), staging's own: a failed sign-in check drew a guest, and an expired session emptied the library and its unsent changes. Not to be raised.",
     "dock-nav": "lostTaps 3 and tabFreezeMs 400 on 2026-12-26 (chore/tab-freeze-audit), staging's own: a view transition took no taps, and Home was built anew on every tap. fix/home-tab-freeze sets them to 0 and 100.",
     "mini-bar": "0 since 2026-12-26 (fix/one-next-song, feat/playback-session). Before, on the day it landed (chore/playback-session-audits): endsNotOne 1, stallsLeft 4, pauseOverSilence 1, the mini bar having its own next-song rule and no stall recovery. Not to be raised.",
-    "update-song": "songsCut 4 and songsLost 1 on 2026-12-26 (chore/update-song-audit), staging's own: a waiting app update loaded the page under a playing song, and the mini bar came back empty. The fix (src/lib/pwa.ts) sets both to 0.",
+    "update-song": "0 since 2026-12-26 (fix/update-keeps-song: whatever a load would cut off holds the update back, src/lib/update-hold.ts). chore/update-song-audit landed with staging's own, songsCut 4 and songsLost 1: a waiting app update loaded the page under a playing song, and the mini bar came back empty. Not to be raised.",
     "home-lists-*": "elements 1000 (web) and 850 (installed app) since 2026-12-26 (perf/home-near-screen: every song of both lists keeps its link and title, only those near the view have the rest); it measured 975 and 821. Before: 2473 and 2341 (chore/home-lists-audit), every song built. blankSongs 0 from the start. Neither to be raised: build less, or sooner (src/components/landing-page).",
     "lyric-break-*": "rebuilds 2 on 2026-12-26 (chore/lyric-place-audit), staging's own: Karaoke Style's rows unmount in every break. perf/lyric-rows-kept sets it to 0. Not to be raised.",
     "lyric-place-*": "Staging's own counts on 2026-12-26 (chore/lyric-place-audit): the stage saves what each screen can fit over the place the listener chose. fix/lyric-place-kept sets them to 0.",
@@ -31,8 +31,8 @@
     "tabFreezeMs": 400
   },
   "update-song": {
-    "songsCut": 4,
-    "songsLost": 1
+    "songsCut": 0,
+    "songsLost": 0
   },
   "home-lists-web": {
     "elements": 1000
