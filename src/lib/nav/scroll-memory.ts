@@ -27,6 +27,11 @@ const RESTORE_WINDOW_MS = 1000
 const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown']
 
 let restoring = 0
+// The run holding its page at a place right now; 0 when none is
+let holding = 0
+
+// Whether the page is being put back at its place: scrolls until then are the app's, not the viewer's
+export const isRestoringScroll = () => holding !== 0 && holding === restoring
 
 // Scrolls the page now showing to the place kept under `key`, at once (the pages' boxes glide by default, and a
 // page that arrives already in place is the point). A page whose content arrives after it (a list still loading)
@@ -38,6 +43,7 @@ export const restoreScroll = (key: string) => {
   if (top <= 0) {
     return
   }
+  holding = run
   const deadline = performance.now() + RESTORE_WINDOW_MS
   const stop = () => {
     if (restoring === run) {
@@ -60,6 +66,8 @@ export const restoreScroll = (key: string) => {
     }
     if (performance.now() < deadline) {
       requestAnimationFrame(attempt)
+    } else {
+      holding = 0
     }
   }
   attempt()

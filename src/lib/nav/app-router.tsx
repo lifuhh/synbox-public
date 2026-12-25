@@ -113,6 +113,23 @@ const moveTo = (kind: Exclude<NavKind, 'none'>, commit: () => void) => {
   void settle()
 }
 
+// Resolves once the page change being drawn is over; null when none is. Its snapshots are pictures laid over the
+// live page, so anything that starts moving under them is seen twice, then jumps to the live one as they go
+export const navSettled = (): Promise<void> | null => {
+  const transition = running
+  if (transition === null) {
+    return null
+  }
+  const over = async () => {
+    try {
+      await transition.finished
+    } catch {
+      // The new page failed to render: the change is over all the same
+    }
+  }
+  return over()
+}
+
 const AppRouter = ({ children }: { children: ReactNode }) => {
   const [shown, setShown] = useState<Shown>({
     action: history.action,
