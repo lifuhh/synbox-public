@@ -12,7 +12,7 @@
 // them, not how a browser scrolls.
 //
 // In the installed app's view (WebKit) it records advances after the page loads, then leaves Home and comes back
-// (the row remounts) and records more: the owner's report was "past first load".
+// (the row is built again, or shown again where Home is kept) and records more: the owner's report was "past first load".
 
 import type { Page } from 'playwright'
 
@@ -246,12 +246,12 @@ const advances = async (
     if (typeof afterLoad === 'string') {
       return { errors: [afterLoad], samples: [] }
     }
-    // Away to another page in the app and back: the row remounts
+    // Away to another page in the app and back: the row is gone, or hidden with a Home that is kept
     await page.evaluate(() => {
       history.pushState(null, '', '/about')
       dispatchEvent(new PopStateEvent('popstate'))
     })
-    await page.waitForSelector('[data-bench="carousel"]', { state: 'detached' })
+    await page.waitForSelector('[data-bench="carousel"]', { state: 'hidden' })
     await page.goBack()
     await page.waitForSelector('[data-bench="carousel-slide"]')
     const afterBack = await recordVisit(page, 'after coming back')
