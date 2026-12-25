@@ -2395,9 +2395,7 @@ html[data-installed] *::-webkit-scrollbar {
   }
 
   html[data-topbar-state='hidden']
-    [data-tabbar-root]:not(
-      html[data-input-modality='keyboard'] :focus-within
-    ) {
+    [data-tabbar-root]:not(html[data-input-modality='keyboard'] :focus-within) {
     & [data-tab-label] {
       opacity: 0;
       transition-duration: 300ms, 300ms, 200ms;

@@ -178,26 +178,31 @@ const TopBar = () => {
   const state = isVideoPlayer ? null : mode
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (state === null) {
-      delete root.dataset.topbarState
-      return
-    }
-    const settled =
-      root.dataset.topbarState === 'hidden' && state !== 'hidden'
-        ? navSettled()
-        : null
-    if (settled === null) {
-      root.dataset.topbarState = state
-      return
-    }
     let stale = false
-    const showAfter = async () => {
-      await settled
-      if (!stale) {
+    const apply = () => {
+      if (stale) {
+        return
+      }
+      if (state === null) {
+        delete root.dataset.topbarState
+      } else {
         root.dataset.topbarState = state
       }
     }
-    void showAfter()
+    const comesBack =
+      root.dataset.topbarState === 'hidden' &&
+      state !== null &&
+      state !== 'hidden'
+    const settled = comesBack ? navSettled() : null
+    const applyAfter = async () => {
+      await settled
+      apply()
+    }
+    if (settled === null) {
+      apply()
+    } else {
+      void applyAfter()
+    }
     return () => {
       stale = true
     }
