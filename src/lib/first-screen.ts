@@ -83,8 +83,8 @@ const settle = async () => {
   let idle = 0
   for (let polls = 0; polls < MAX_POLLS; polls += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one look at a time, half a second apart
-    idle =
-      appDrawn() && !fontsLoading() && !(await loadingOnScreen()) ? idle + 1 : 0
+    const loading = fontsLoading() || (await loadingOnScreen())
+    idle = appDrawn() && !loading ? idle + 1 : 0
     if (idle === 2) {
       return
     }
