@@ -122,8 +122,8 @@ const TopBar = () => {
   const chromeOpen = useAtomValue(playerChromeOpenAtom)
   const iconsShown = !isVideoPlayer || chromeOpen
   const armed = useArmed(iconsShown)
-  // Until the sign-in check answers, what this browser had last time decides, so the buttons don't blink
-  // An expired session keeps its library on the device, and the way to it
+  // Until the sign-in check answers, what this browser had last time decides, so the buttons don't blink. An expired
+  // session keeps its library on the device, and the way to it
   const hasLibrary = seenAccount(useAccount()).state !== 'guest'
 
   // At the top of a page the bar is clear over the page glow, so the two read as one surface. Scrolling down

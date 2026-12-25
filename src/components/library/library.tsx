@@ -386,8 +386,8 @@ const SongList = ({
 
 // The library, laid out as a menu (a popover's lists scroll inside it, all as tall as the longest so switching
 // tabs doesn't resize it) or as a page (a title, then controls that stick under the top bar; `headerRef` and
-// `barRef` let the page tell when they have stuck, and `notice` scrolls away above them). `onLeave` closes the menu as a song or playlist opens, or
-// as Clear History asks; `onReturn` brings it back once that is answered
+// `barRef` let the page tell when they have stuck, and `notice` scrolls away above them). `onLeave` closes the menu as
+// a song or playlist opens, or as Clear History asks; `onReturn` brings it back once that is answered
 export const LibraryView = ({
   variant,
   headerRef,

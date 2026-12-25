@@ -112,8 +112,8 @@ const FeedbackForm = ({
 }
 
 // Send Feedback: about the app (a bug, an idea, something confusing), answered in the app when it is resolved. Contact
-// Me (contact-dialog.tsx) is for talking to the owner, answered by email. Open to guests. Until the
-// sign-in check answers it is the last known account's version
+// Me (contact-dialog.tsx) is for talking to the owner, answered by email. Open to guests. Until the sign-in check
+// answers it is the last known account's version
 export const FeedbackDialog = ({
   open,
   onOpenChange,

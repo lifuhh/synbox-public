@@ -215,8 +215,8 @@ export const useGuestSongUsed = (ask: boolean) =>
   }).data === true
 
 // What the person on the page may do. Browsing is open to everyone; a guest adds one song, ever, and an account
-// a few a day. `newSong` is false for a guest whose song this page saw go (useGuestSongUsed asks the device's), and for an account that
-// added today's songs. An expired session may do what a guest may: the server sees no account.
+// a few a day. `newSong` is false for a guest whose song this page saw go (useGuestSongUsed asks the device's), and
+// for an account that added today's songs. An expired session may do what a guest may: the server sees no account.
 // `ready` is false until the sign-in check answers; until then it is the last known account. `quota` is null while
 // the account isn't known yet
 export type Access =
