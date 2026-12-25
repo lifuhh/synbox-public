@@ -10,6 +10,11 @@
 // - turnsBack: after the change, the width goes the other way at any frame (it only grows, or stays).
 // - endsSmall: it isn't full size at the end of the recording.
 //
+// Then the tabs themselves, Home scrolled, three times You and back:
+// - lostTaps: You, then Home QUICK_TAP_MS later, as a finger does it (raw touches: Playwright's own tap waits until
+//   the page would take one, which hid that a view transition took none), doesn't end on Home.
+// - tabFreezeMs: the longest the screen went without a frame after a tap on a tab, the median of the three.
+//
 // Rules on widths only, none on how far a frame moves, so a late frame on a loaded machine never fails them. A bar
 // that didn't go small on the way in measured nothing: an error, not a pass.
 
@@ -29,13 +34,17 @@ const LIMIT_MS = 60_000
 const SMALL = 0.9
 const SCROLL_STEPS = 10
 const SCROLL_STEP_PX = 60
+/** A quick second tap: a page change was still being drawn */
+const QUICK_TAP_MS = 100
+const TAB_RUNS = 3
 
 export const DOCK_NAV_FINDINGS = [
   'movesInChange',
   'turnsBack',
   'endsSmall',
+  'lostTaps',
 ] as const
-type DockRule = (typeof DOCK_NAV_FINDINGS)[number]
+type DockRule = Exclude<(typeof DOCK_NAV_FINDINGS)[number], 'lostTaps'>
 
 export interface DockFrame {
   /** Since the recording began, ms */
@@ -125,6 +134,8 @@ const record = async (
 
 /** Scrolls the page down in steps a finger could make, until the bar has gone small */
 const scrollDown = async (page: Page, full: number) => {
+  // The finger landing, which a page still held at its scroll place gives way to (src/lib/nav/scroll-memory.ts)
+  await page.evaluate(() => window.dispatchEvent(new Event('touchstart')))
   for (let i = 0; i < SCROLL_STEPS; i += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- step after step
     await page.evaluate((top) => {
@@ -159,6 +170,74 @@ const arrive = async (page: Page, pathname: string) => {
   await page.waitForTimeout(400)
 }
 
+/** A finger on the tab, whatever the page does with it */
+const touchTab = async (page: Page, to: string) => {
+  const box = await page.locator(`[data-tab-nav] a[href="${to}"]`).boundingBox()
+  if (box === null) {
+    throw new Error(`no tab for ${to} on ${page.url()}`)
+  }
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+/** The longest gap between two frames in the 700ms after a tap on a tab */
+const freezeOf = async (page: Page, to: string): Promise<number> => {
+  const longest = page.evaluate(
+    async () =>
+      // oxlint-disable-next-line promise/avoid-new -- settles when the watch ends
+      await new Promise<number>((resolve) => {
+        const start = performance.now()
+        let last = start
+        let max = 0
+        const tick = () => {
+          const now = performance.now()
+          max = Math.max(max, now - last)
+          last = now
+          if (now - start < 700) {
+            requestAnimationFrame(tick)
+          } else {
+            resolve(max)
+          }
+        }
+        requestAnimationFrame(tick)
+      })
+  )
+  await touchTab(page, to)
+  return await longest
+}
+
+/** The tabs under a finger: whether a quick second tap counts, and how long each change holds the screen */
+const tabRuns = async (page: Page, full: number) => {
+  let lostTaps = 0
+  const freezes: { you: number; home: number }[] = []
+  /* oxlint-disable eslint/no-await-in-loop -- one tap after the other */
+  for (let i = 0; i < TAB_RUNS; i += 1) {
+    await scrollDown(page, full)
+    await touchTab(page, '/you')
+    await page.waitForTimeout(QUICK_TAP_MS)
+    await touchTab(page, '/')
+    await page.waitForTimeout(1000)
+    if (new URL(page.url()).pathname !== '/') {
+      lostTaps += 1
+      await tapTab(page, '/')
+      await arrive(page, '/')
+    }
+    const you = await freezeOf(page, '/you')
+    await arrive(page, '/you')
+    const home = await freezeOf(page, '/')
+    await arrive(page, '/')
+    freezes.push({ home, you })
+  }
+  /* oxlint-enable eslint/no-await-in-loop */
+  const longest = freezes
+    .map(({ home, you }) => Math.max(home, you))
+    .toSorted((a, b) => a - b)
+  return {
+    freezes,
+    lostTaps,
+    tabFreezeMs: Math.round(longest[Math.floor(TAB_RUNS / 2)]),
+  }
+}
+
 const run = async (origin: string, artifactDir: string): Promise<Sample> => {
   const { page, close } = await open(PWA_PORTRAIT.surface)
   try {
@@ -190,7 +269,9 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
     })
     await tapTab(page, '/you')
     await arrive(page, '/you')
-    await page.locator('[data-page-content] a[href="/about"]').tap()
+    await page
+      .locator('[data-page-content] a[href="/about"]:not([data-kept-hidden] *)')
+      .tap()
     await arrive(page, '/about')
     await scrollDown(page, full)
     recorded['About → Back'] = await record(page, async () => {
@@ -199,9 +280,13 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
       })
     })
 
+    await tapTab(page, '/')
+    await arrive(page, '/')
+    const { freezes, lostTaps, tabFreezeMs } = await tabRuns(page, full)
+
     writeFileSync(
       path.join(artifactDir, 'frames.json'),
-      JSON.stringify({ full, recorded }, null, 1)
+      JSON.stringify({ freezes, full, recorded }, null, 1)
     )
     const values: Record<string, number> = Object.fromEntries(
       DOCK_NAV_FINDINGS.map((rule) => [rule, 0])
@@ -213,7 +298,16 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
         notes.push(`${name}: ${rule}: ${note}`)
       }
     }
-    return { notes, values }
+    if (lostTaps > 0) {
+      values.lostTaps = lostTaps
+      notes.push(
+        `lostTaps: Home tapped ${QUICK_TAP_MS}ms after You did nothing, ${lostTaps} of ${TAB_RUNS} times`
+      )
+    }
+    notes.push(
+      `freezes: ${freezes.map((f) => `You ${Math.round(f.you)}ms, Home ${Math.round(f.home)}ms`).join('; ')}`
+    )
+    return { notes, values: { ...values, tabFreezeMs } }
   } finally {
     await close()
   }

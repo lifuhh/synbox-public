@@ -575,14 +575,17 @@ export const SUITE: Benchmark[] = [
     // The installed app's tab bar across page changes: small on a scrolled page, it holds still through the change,
     // then grows back once, and a page put back at its scroll place never shrinks it (probes/dock-nav.ts)
     id: 'dock-nav',
-    metrics: DOCK_NAV_FINDINGS.map((key) => count(key)),
+    metrics: [
+      ...DOCK_NAV_FINDINGS.map((key) => count(key)),
+      { ...ms('tabFreezeMs', true, 0, 0), exact: true },
+    ],
     run: dockNavAudit,
     runs: 1,
     scope: probe('dock-nav', ['/', '/you', '/about', '/search'], PAGE_CHANGE),
     surface: PWA_PORTRAIT.surface,
     timing: true,
     title:
-      'The tab bar across page changes in the installed app (WebKit, 390×844), every frame: moving during the change, turning back after it, or ending small',
+      'The tab bar across page changes in the installed app (WebKit, 390×844), every frame: moving during the change, turning back after it, or ending small; a quick second tap on a tab lost; the longest freeze after a tab is tapped',
   },
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending
