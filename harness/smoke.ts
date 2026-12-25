@@ -513,12 +513,13 @@ const home = async (ctx: FlowContext): Promise<string> => {
   await mark(page, 'carousel-slide')
   await mark(page, 'charts-done')
   const recs = await page.locator('[data-bench=carousel-slide]').count()
+  // A karaoke song's row runs on without a space: "145M viewsKaraoke, 8 listens"
   const charts = await page
     .locator('[data-bench=charts-row]')
     .evaluateAll((rows) => ({
       rows: rows.length,
       withViews: rows.filter((r) =>
-        /\d\s*(?:[KMB])?\s+views\b/u.test(r.textContent ?? '')
+        /\d\s*(?:[KMB])?\s+views(?![a-z])/u.test(r.textContent ?? '')
       ).length,
     }))
   if (charts.withViews < charts.rows * 0.9) {
