@@ -3,10 +3,16 @@ import { useAtomValue, useStore } from 'jotai'
 import { useCallback, useEffect } from 'react'
 import { z } from 'zod'
 
-import { useMe } from '@/lib/auth'
+import {
+  accountNow,
+  confirmedUserId,
+  recheckAccount,
+  useSignedInId,
+} from '@/lib/auth'
+import { forgetMySongs } from '@/lib/offline/sync'
 
 import type { Library, LibraryOp } from './model'
-import { applyOp, emptyLibrary, libraryOps } from './model'
+import { applyOp, claimLibrary } from './model'
 import { libraryAtom, libraryOutboxAtom, libraryOwnerAtom } from './store'
 
 // The Worker refuses more in one request (worker/src/library.ts › OPS_LIMIT)
@@ -79,7 +85,9 @@ let running = false
 let again = false
 
 // Sends the queued changes, then takes the account's library with any changes still queued applied on top.
-// One run at a time; a call during a run makes it go round once more. Also run by the Library page's refresh
+// One run at a time; a call during a run makes it go round once more. Also run by the Library page's refresh.
+// Nothing is sent or taken until /api/me says the session is the library's own account: the queue outlives an expired
+// session, and the next one may be someone else's
 export const syncLibrary = async (store: Store) => {
   if (running) {
     again = true
@@ -89,8 +97,10 @@ export const syncLibrary = async (store: Store) => {
   try {
     do {
       again = false
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each round is for the account as it is now
+      const userId = await confirmedUserId()
       const owner = store.get(libraryOwnerAtom)
-      if (owner === null) {
+      if (owner === null || owner !== userId) {
         break
       }
       let pending = store.get(libraryOutboxAtom)
@@ -118,37 +128,55 @@ export const syncLibrary = async (store: Store) => {
   running = false
 }
 
-// Keeps this device's library and the signed-in account's in step. Signing in merges a guest's library into
-// the account; signing out, or another account signing in, starts this device from empty
+// Keeps this device's library and the signed-in account's in step (model.ts › claimLibrary: what signing in does to
+// it). An expired session or a check that failed leaves it as it is; Sign Out empties it (sign-out.ts)
 export const LibrarySync = () => {
   const store = useStore()
-  const { data: me } = useMe()
-  // undefined until /api/me answers (offline, it never does), so an offline start leaves the library alone
-  const userId = me === undefined ? undefined : (me.user?.id ?? null)
+  const userId = useSignedInId()
   const outbox = useAtomValue(libraryOutboxAtom)
   const sync = useCallback(async () => {
     await syncLibrary(store)
   }, [store])
 
   useEffect(() => {
-    if (userId === undefined) {
+    if (userId === null) {
       return
     }
     const owner = store.get(libraryOwnerAtom)
     if (owner !== userId) {
-      if (owner === null) {
-        store.set(
-          libraryOutboxAtom,
-          libraryOps(store.get(libraryAtom), Date.now())
-        )
-      } else {
-        store.set(libraryAtom, emptyLibrary)
-        store.set(libraryOutboxAtom, [])
+      const claimed = claimLibrary(
+        {
+          library: store.get(libraryAtom),
+          outbox: store.get(libraryOutboxAtom),
+          owner,
+        },
+        userId,
+        Date.now()
+      )
+      store.set(libraryAtom, claimed.library)
+      store.set(libraryOutboxAtom, claimed.outbox)
+      store.set(libraryOwnerAtom, claimed.owner)
+      if (owner !== null) {
+        forgetMySongs()
       }
-      store.set(libraryOwnerAtom, userId)
     }
     void sync()
   }, [userId, store, sync])
+
+  // Another tab signed out, or in to another account: this one asks who is signed in now
+  useEffect(
+    () =>
+      store.sub(libraryOwnerAtom, () => {
+        const account = accountNow()
+        if (
+          account.state === 'user' &&
+          account.me.user.id !== store.get(libraryOwnerAtom)
+        ) {
+          void recheckAccount()
+        }
+      }),
+    [store]
+  )
 
   useEffect(() => {
     const timer =

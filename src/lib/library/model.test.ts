@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test'
 
-import type { Library } from './model'
-import { applyOp, emptyLibrary, libraryOps } from './model'
+import type { Library, LibraryOp } from './model'
+import { applyOp, claimLibrary, emptyLibrary, libraryOps } from './model'
 
 const song = (videoId: string) => ({
   author: 'a',
@@ -56,4 +56,26 @@ test("a guest's library replayed as ops rebuilds the same library", () => {
     rebuilt = applyOp(rebuilt, op)
   }
   expect(rebuilt).toEqual(guest)
+})
+
+test("signing in keeps the account's library, merges a guest's and drops another account's", () => {
+  const library: Library = { ...emptyLibrary, bookmarks: [song('a')] }
+  const unsent: LibraryOp[] = [
+    { at: 5, kind: 'bookmark', saved: true, song: song('a') },
+  ]
+  const device = { library, outbox: unsent, owner: 'mine' }
+
+  expect(claimLibrary(device, 'mine', 100)).toEqual(device)
+  expect(claimLibrary(device, 'other', 100)).toEqual({
+    library: emptyLibrary,
+    outbox: [],
+    owner: 'other',
+  })
+  expect(
+    claimLibrary({ library, outbox: [], owner: null }, 'mine', 100)
+  ).toEqual({
+    library,
+    outbox: [{ at: 99, kind: 'bookmark', saved: true, song: song('a') }],
+    owner: 'mine',
+  })
 })

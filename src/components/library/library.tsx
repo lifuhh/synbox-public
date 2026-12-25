@@ -30,7 +30,7 @@ import { PlaylistCover } from '@/components/watch/playlist-cover'
 import { SongRow } from '@/components/watch/song-row'
 import { useScrollEdges } from '@/hooks/use-scroll-edges'
 import { wheelSideways } from '@/hooks/wheel-sideways'
-import { useMe } from '@/lib/auth'
+import { useAccess } from '@/lib/auth'
 import {
   addFavoriteAtom,
   clearHistoryAtom,
@@ -179,7 +179,7 @@ export const useLibrary = () => {
   const bookmarks = useAtomValue(favoritesAtom)
   const history = useAtomValue(historyAtom)
   const playlists = usePlaylists()
-  const { data: me } = useMe()
+  const signedIn = useAccess().kind === 'user'
   const status = useSyncStatus()
   const online = useOnline()
   const [chosenTab, setTab] = useAtom(libraryTabAtom)
@@ -208,7 +208,7 @@ export const useLibrary = () => {
         return song === undefined ? [] : [listSongOf(song)]
       })
   }, [offline])
-  const showGenerated = (me?.user ?? null) !== null || generated.length > 0
+  const showGenerated = signedIn || generated.length > 0
   const tabs = TABS.filter((tab) => tab.id !== 'generated' || showGenerated)
   const tab = tabs.some(({ id }) => id === chosenTab) ? chosenTab : 'bookmarks'
 
@@ -386,18 +386,20 @@ const SongList = ({
 
 // The library, laid out as a menu (a popover's lists scroll inside it, all as tall as the longest so switching
 // tabs doesn't resize it) or as a page (a title, then controls that stick under the top bar; `headerRef` and
-// `barRef` let the page tell when they have stuck). `onLeave` closes the menu as a song or playlist opens, or
+// `barRef` let the page tell when they have stuck, and `notice` scrolls away above them). `onLeave` closes the menu as a song or playlist opens, or
 // as Clear History asks; `onReturn` brings it back once that is answered
 export const LibraryView = ({
   variant,
   headerRef,
   barRef,
+  notice,
   onLeave,
   onReturn,
 }: {
   variant: 'menu' | 'page'
   headerRef?: Ref<HTMLElement>
   barRef?: Ref<HTMLDivElement>
+  notice?: ReactNode
   onLeave?: () => void
   onReturn?: () => void
 }) => {
@@ -463,6 +465,7 @@ export const LibraryView = ({
       {!menu && (
         <header ref={headerRef} className='pt-page-top'>
           <h1 className='sr-only'>Library</h1>
+          {notice}
         </header>
       )}
       <div

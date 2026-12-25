@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { z } from 'zod'
 
-import { useMe } from '@/lib/auth'
+import { useSignedInId } from '@/lib/auth'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 
 // The secondary line beside each way to write, in the menus: what Send Feedback is for, and how Contact Me answers.
@@ -122,8 +122,7 @@ const send = async (mark: Mark, items: readonly ResolvedFeedback[]) => {
 // Fetched like the fixes: on load and when the app comes back to the front. A guest has none
 export const useResolvedFeedback = () => {
   const queryClient = useQueryClient()
-  const { data: me } = useMe()
-  const userId = me?.user?.id ?? null
+  const userId = useSignedInId()
   const { data } = useQuery({
     enabled: userId !== null,
     queryFn: fetchResolved,

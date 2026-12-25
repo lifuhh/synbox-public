@@ -1,5 +1,5 @@
 import { toast } from '@/components/ui/use-toast'
-import { backendToken, lastAccount } from '@/lib/auth'
+import { backendToken, hasAccount } from '@/lib/auth'
 import { deviceId } from '@/lib/song-stats'
 
 // Lyrics and karaoke timing come from the auth Worker, one song at a time (worker/src/lyrics.ts): straight to the
@@ -43,7 +43,7 @@ const get = async (path: string, signal?: AbortSignal) => {
   const headers = new Headers({ Accept: 'application/json' })
   // An account is counted by its token; a guest by this browser's id, so guests sharing a network (an office, a
   // carrier's shared address) aren't counted as one
-  const token = lastAccount() === null ? null : await backendToken()
+  const token = hasAccount() ? await backendToken() : null
   const device = deviceId()
   if (token !== null) {
     headers.set('Authorization', `Bearer ${token}`)

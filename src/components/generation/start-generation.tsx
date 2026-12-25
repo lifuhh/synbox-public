@@ -7,12 +7,7 @@ import {
   openRequestMore,
   openSignInSheet,
 } from '@/lib/account-prompts'
-import {
-  knownGuest,
-  knownQuota,
-  SIGN_IN_CODES,
-  songsDoneText,
-} from '@/lib/auth'
+import { accountNow, SIGN_IN_CODES, songsDoneText } from '@/lib/auth'
 import type { GenerationRequest, PanelOpening } from '@/lib/generation/store'
 import { requestGeneration } from '@/lib/generation/store'
 import { NEW_SONGS_PAUSED } from '@/lib/generation/stream'
@@ -59,6 +54,18 @@ const watchStay = () => {
       }
     },
   }
+}
+
+// Songs left, once the account is confirmed
+const knownQuota = () => {
+  const account = accountNow()
+  return account.state === 'user' ? (account.me.quota ?? null) : null
+}
+
+// The server took this as a guest's song: it said nobody is signed in
+const knownGuest = () => {
+  const { state } = accountNow()
+  return state === 'guest' || state === 'expired'
 }
 
 // How a press ended: the generation started, the check refused it, the song was already being checked, or the

@@ -2,7 +2,7 @@ import { useAtom } from 'jotai'
 import { useEffect } from 'react'
 
 import { requestMoreAtom, signInSheetAtom } from '@/lib/account-prompts'
-import { syncTimeZone, useMe } from '@/lib/auth'
+import { recheckAccount, syncTimeZone, useAccount } from '@/lib/auth'
 
 import { RequestMoreDialog } from './request-more-dialog'
 import { SignInSheet } from './sign-in-sheet'
@@ -12,22 +12,23 @@ import { SignInSheet } from './sign-in-sheet'
 const AccountDialogs = () => {
   const [signIn, setSignIn] = useAtom(signInSheetAtom)
   const [requestMore, setRequestMore] = useAtom(requestMoreAtom)
-  const { data: me, refetch } = useMe()
+  const account = useAccount()
+  const me = account.state === 'user' ? account.me : null
 
   useEffect(() => {
-    if (me === undefined) {
+    if (me === null) {
       return
     }
     void (async () => {
       try {
         if (await syncTimeZone(me)) {
-          await refetch()
+          await recheckAccount()
         }
       } catch {
         // Offline or an older Worker: the day stays on the zone it had, and the next open tries again
       }
     })()
-  }, [me, refetch])
+  }, [me])
 
   return (
     <>

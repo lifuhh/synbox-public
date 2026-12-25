@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import {
   ChevronRightIcon,
   CircleQuestionMarkIcon,
@@ -25,19 +24,18 @@ import { NewDot } from '@/components/shared/new-dot'
 import { UserAvatar } from '@/components/shared/user-avatar'
 import { Button } from '@/components/ui/button'
 import { openRequestMore } from '@/lib/account-prompts'
+import { seenAccount } from '@/lib/account-state'
+import type { Seen } from '@/lib/account-state'
 import {
   requestText,
   signInWithGoogle,
-  signOut,
   songsLeftText,
   useAccess,
   useGuestSongUsed,
-  useMe,
+  useAccount,
 } from '@/lib/auth'
-import type { Quota } from '@/lib/auth'
 import { WRITE_HINTS } from '@/lib/feedback'
-import { forgetMySongs } from '@/lib/offline/sync'
-import { QUERY_KEYS } from '@/lib/react-query/query-keys'
+import { signOut } from '@/lib/sign-out'
 import { useWhatsNew, whatsNewPath } from '@/lib/whats-new'
 
 // Their own chunks: loaded on the first press of Contact Me or Send Feedback
@@ -120,25 +118,35 @@ const DialogRow = ({
 const INLINE_ACTION =
   "relative font-medium text-foreground underline underline-offset-4 after:absolute after:-inset-x-1 after:-inset-y-2 after:content-['']"
 
-const guestLine = (freeSong: boolean) =>
-  freeSong ? 'Your first song is free' : 'Browsing stays free for everyone'
+const NAMES = { expired: 'Signed Out', guest: 'Guest', user: 'Your Account' }
+
+const plainLine = (seen: Seen, freeSong: boolean) => {
+  if (seen.state === 'user') {
+    return seen.me?.user.email
+  }
+  if (seen.state === 'expired') {
+    return 'Your songs are still here'
+  }
+  return freeSong
+    ? 'Your first song is free'
+    : 'Browsing stays free for everyone'
+}
 
 // Under the name: the songs left today with Request More beside it (a quiet second step, for an account on a daily
 // number with no request waiting; none for an admin), then where the latest request stands. For a guest, their
-// free song while it's there
+// free song while it's there; after a session expired, that nothing was lost
 const AccountLines = ({
-  user,
-  quota,
+  seen,
   freeSong,
 }: {
-  user: { email: string } | null
-  quota: Quota | undefined
+  seen: Seen
   freeSong: boolean
 }) => {
-  if (user === null || quota === undefined) {
+  const quota = seen.state === 'user' ? seen.me?.quota : undefined
+  if (quota === undefined) {
     return (
       <p className='text-sm text-pretty text-muted-foreground'>
-        {user === null ? guestLine(freeSong) : user.email}
+        {plainLine(seen, freeSong)}
       </p>
     )
   }
@@ -175,12 +183,11 @@ const YouPage = () => {
   // Mounted from its first opening on, so it can animate closed
   const [contact, setContact] = useState<'closed' | 'open' | null>(null)
   const [feedback, setFeedback] = useState<'closed' | 'open' | null>(null)
-  const queryClient = useQueryClient()
   const whatsNew = useWhatsNew()
   const showGenerated = useShowGenerated()
-  const { data: me } = useMe()
-  const user = me?.user ?? null
-  const quota = me?.quota
+  const seen = seenAccount(useAccount())
+  const signedIn = seen.state === 'user'
+  const user = signedIn ? (seen.me?.user ?? null) : null
   const access = useAccess()
   const guestSpent = useGuestSongUsed(access.kind === 'guest' && access.ready)
 
@@ -211,30 +218,23 @@ const YouPage = () => {
             </span>
             <div className='min-w-0'>
               <p className='truncate font-medium text-foreground'>
-                {user ? user.name : 'Guest'}
+                {user?.name ?? NAMES[seen.state]}
               </p>
               <AccountLines
-                user={user}
-                quota={quota}
+                seen={seen}
                 freeSong={
                   access.kind === 'guest' && access.newSong && !guestSpent
                 }
               />
             </div>
           </div>
-          {user === null && <BenefitList className='short:hidden' />}
-          {user ? (
+          {seen.state === 'guest' && <BenefitList className='short:hidden' />}
+          {signedIn ? (
             <Button
               variant='outline'
               gap='md'
               onClick={() => {
-                void (async () => {
-                  await signOut()
-                  forgetMySongs()
-                  await queryClient.invalidateQueries({
-                    queryKey: [QUERY_KEYS.GET_ME],
-                  })
-                })()
+                void signOut()
               }}>
               <LogOutIcon className='size-5' aria-hidden />
               Sign Out
@@ -259,7 +259,7 @@ const YouPage = () => {
             label='What’s New'
             unread={whatsNew.unread}
           />
-          {user !== null && (
+          {signedIn && (
             <LinkRow
               to={GENERATED_SONGS_PATH}
               icon={<MicVocalIcon className='size-5' />}

@@ -52,7 +52,8 @@ import {
   useMediaQuery,
   usePortrait,
 } from '@/hooks/use-media-query'
-import { signInWithGoogle, useAccess } from '@/lib/auth'
+import { seenAccount } from '@/lib/account-state'
+import { signInWithGoogle, useAccess, useAccount } from '@/lib/auth'
 import {
   addFavoriteAtom,
   isFavoriteAtom,
@@ -146,9 +147,10 @@ const shareUrl = (style: LyricsStyle) => {
   return url
 }
 
-// Bookmarks and playlists live with an account (on every device): a guest's rail leaves them out
-const forAccounts = (guest: boolean, actions: SongAction[]) =>
-  guest ? [] : actions
+// Bookmarks and playlists live with an account (on every device): a guest's rail leaves them out. After a session
+// expired they still work: the changes wait on the device for the account
+const forLibrary = (hasLibrary: boolean, actions: SongAction[]) =>
+  hasLibrary ? actions : []
 
 // One of the song's own actions (bookmark, playlist, share, read), drawn as a rail button or a menu item
 interface SongAction {
@@ -478,8 +480,8 @@ const VideoLyricsButtons = ({
 const PlayerRail = ({ inline = false }: { inline?: boolean }) => {
   const { videoId = '' } = useParams<{ videoId: string }>()
   const navigate = useNavigate()
-  const { admin, kind } = useAccess()
-  const guest = kind === 'guest'
+  const { admin } = useAccess()
+  const hasLibrary = seenAccount(useAccount()).state !== 'guest'
   const { toast } = useToast()
   const panelRef = useRef<HTMLElement>(null)
   const panelId = useId()
@@ -624,7 +626,7 @@ const PlayerRail = ({ inline = false }: { inline?: boolean }) => {
     icon: report.icon,
     label: report.label,
   }
-  const libraryActions = forAccounts(guest, [
+  const libraryActions = forLibrary(hasLibrary, [
     {
       disabled: !currentVideo,
       handleSelect: handleBookmark,
