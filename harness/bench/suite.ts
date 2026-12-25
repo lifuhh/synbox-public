@@ -15,6 +15,7 @@ import type { View } from './engines/browser'
 import { cdpPerf } from './engines/cdp'
 import { carouselAdvanceAudit } from './probes/carousel-advance'
 import { controlShadeAudit } from './probes/control-shade'
+import { DOCK_NAV_FINDINGS, dockNavAudit } from './probes/dock-nav'
 import { sizeDragAudit } from './probes/drag-perf'
 import type { DragCase } from './probes/drag-perf'
 import { homeVisit } from './probes/home'
@@ -569,6 +570,19 @@ export const SUITE: Benchmark[] = [
     timing: true,
     title:
       'Page changes in the installed app (WebKit, 390×844), every frame: the push and pop slide and the tab fade against their curves: teleports, a page off its path or its ends, a page not opaque, a bar that moves, the wrong kind or html[data-nav] left behind, the wrong length; margins reported',
+  },
+  {
+    // The installed app's tab bar across page changes: small on a scrolled page, it holds still through the change,
+    // then grows back once, and a page put back at its scroll place never shrinks it (probes/dock-nav.ts)
+    id: 'dock-nav',
+    metrics: DOCK_NAV_FINDINGS.map((key) => count(key)),
+    run: dockNavAudit,
+    runs: 1,
+    scope: probe('dock-nav', ['/', '/you', '/about', '/search'], PAGE_CHANGE),
+    surface: PWA_PORTRAIT.surface,
+    timing: true,
+    title:
+      'The tab bar across page changes in the installed app (WebKit, 390×844), every frame: moving during the change, turning back after it, or ending small',
   },
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending
