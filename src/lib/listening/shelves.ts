@@ -1,13 +1,13 @@
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 
-import { currentVideoAtom } from '@/context/atoms'
 import { historyAtom } from '@/lib/library/store'
 import { useGallerySongs } from '@/lib/react-query/queries-and-mutations'
 import { useRecentListens } from '@/lib/song-stats'
 
 import type { ListSong } from './model'
 import { sameArtist } from './next-filter'
+import { songAtHandAtom } from './store'
 
 // How many songs the More From and Recently Played rows hold
 const SHELF = 20
@@ -16,7 +16,7 @@ const SHELF = 20
 // else its channel, which is often the artist's own
 export const useArtistSongs = (videoId: string) => {
   const { songs: library } = useGallerySongs()
-  const video = useAtomValue(currentVideoAtom)
+  const video = useAtomValue(songAtHandAtom)
   return useMemo(() => {
     const artist =
       library.find((song) => song.videoId === videoId)?.author ??

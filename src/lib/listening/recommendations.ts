@@ -1,7 +1,6 @@
 import { atom, useAtom, useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 
-import { currentVideoAtom } from '@/context/atoms'
 import {
   useGallerySongs,
   useGetSimilarSongs,
@@ -17,6 +16,7 @@ import {
   sameArtist,
 } from './next-filter'
 import { useArtistSongs } from './shelves'
+import { songAtHandAtom } from './store'
 
 // How many songs the watch page lists beside the video and under it
 const RECOMMENDATIONS = 30
@@ -78,7 +78,7 @@ const nextFilterAtom = atom<{ videoId: string; filter: NextFilter } | null>(
 export const useNextList = (videoId: string) => {
   const { current, facets, loading, songs } = useRecommendations(videoId)
   const { songs: byArtist } = useArtistSongs(videoId)
-  const video = useAtomValue(currentVideoAtom)
+  const video = useAtomValue(songAtHandAtom)
   const [chosen, setChosen] = useAtom(nextFilterAtom)
   // A song outside the library has no tags, but its channel still finds the artist's other songs
   const playing =
