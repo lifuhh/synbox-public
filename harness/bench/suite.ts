@@ -13,6 +13,10 @@ import {
 } from './engines/browser'
 import type { View } from './engines/browser'
 import { cdpPerf } from './engines/cdp'
+import {
+  ACCOUNT_STATE_FINDINGS,
+  accountStateAudit,
+} from './probes/account-state'
 import { carouselAdvanceAudit } from './probes/carousel-advance'
 import { controlShadeAudit } from './probes/control-shade'
 import { DOCK_NAV_FINDINGS, dockNavAudit } from './probes/dock-nav'
@@ -380,6 +384,29 @@ const ONE_LINE_DRAG: DragCase = {
   layout: 'one-line',
 }
 
+/**
+ * A signed-in device whose sign-in check fails or finds the session expired: nothing it holds is lost, sent to another
+ * account, or drawn as a guest's (probes/account-state.ts)
+ */
+const accountState = (v: View): Benchmark => ({
+  id: `account-state-${v.name}`,
+  metrics: ACCOUNT_STATE_FINDINGS.map((key) => count(key)),
+  run: accountStateAudit(v),
+  runs: 1,
+  scope: probe(
+    'account-state',
+    ['/', '/library', '/you'],
+    [
+      'src/lib/auth.ts',
+      'src/lib/library/sync.tsx',
+      'src/components/topbar/notifications.tsx',
+      'src/components/topbar/profile-button.tsx',
+    ]
+  ),
+  surface: v.surface,
+  title: `A signed-in device (${v.label}): its sign-in check fails (pages drawn signed out), or its session expired (songs lost, unsent changes lost or sent to another account)`,
+})
+
 /** A page's audits in its views: at rest, then each state it opens in that view */
 const layouts = (page: LayoutPage, views: View[]): Benchmark[] =>
   views.flatMap((v) => [
@@ -492,6 +519,7 @@ export const SUITE: Benchmark[] = [
     ])
   ),
   ...ALL_VIEWS.map(pressRelease),
+  ...[WEB, PWA_PORTRAIT].map(accountState),
   // Home's search flies into the top bar in a browser: on desktop every pass, both ways at both speeds; in iPhone
   // Safari (both ways up) at least the flights home, since a bar that has slid away by the time the field leaves
   // takes it in unseen. The installed app's top bar has no search on Home (measured: no flight in pwa-portrait or
