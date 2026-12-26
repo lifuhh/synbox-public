@@ -513,17 +513,22 @@ const home = async (ctx: FlowContext): Promise<string> => {
   await mark(page, 'carousel-slide')
   await mark(page, 'charts-done')
   const recs = await page.locator('[data-bench=carousel-slide]').count()
-  // A karaoke song's row runs on without a space: "145M viewsKaraoke, 8 listens"
+  // A karaoke song's row runs on without a space: "145M viewsKaraoke, 8 listens". A row far from the list's view may
+  // hold only its title: the ones with a picture are judged
   const charts = await page
     .locator('[data-bench=charts-row]')
-    .evaluateAll((rows) => ({
-      rows: rows.length,
-      withViews: rows.filter((r) =>
-        /\d\s*(?:[KMB])?\s+views(?![a-z])/u.test(r.textContent ?? '')
-      ).length,
-    }))
-  if (charts.withViews < charts.rows * 0.9) {
-    fail(`only ${charts.withViews} of ${charts.rows} chart rows show views`)
+    .evaluateAll((rows) => {
+      const drawn = rows.filter((r) => r.querySelector('img') !== null)
+      return {
+        drawn: drawn.length,
+        rows: rows.length,
+        withViews: drawn.filter((r) =>
+          /\d\s*(?:[KMB])?\s+views(?![a-z])/u.test(r.textContent ?? '')
+        ).length,
+      }
+    })
+  if (charts.drawn === 0 || charts.withViews < charts.drawn * 0.9) {
+    fail(`only ${charts.withViews} of ${charts.drawn} chart rows show views`)
   }
   await page.evaluate(() =>
     document.querySelector('#gallery-title')?.scrollIntoView({ block: 'start' })
@@ -547,7 +552,7 @@ const home = async (ctx: FlowContext): Promise<string> => {
   if (ctx.appErrors.length > 0) {
     fail(`${ctx.appErrors.length} app errors: ${ctx.appErrors[0]}`)
   }
-  return `hero, ${recs} recommendations, ${charts.rows} chart rows (${charts.withViews} with views), ${tiles.length} gallery cards of ${songs} library songs, 0 app errors`
+  return `hero, ${recs} recommendations, ${charts.rows} chart rows (${charts.withViews} of ${charts.drawn} drawn with views), ${tiles.length} gallery cards of ${songs} library songs, 0 app errors`
 }
 
 /** Sung parts whose fill moved forward since the last call (each part's --p, written by the player's clock) */

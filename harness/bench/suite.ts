@@ -23,6 +23,7 @@ import { DOCK_NAV_FINDINGS, dockNavAudit } from './probes/dock-nav'
 import { sizeDragAudit } from './probes/drag-perf'
 import type { DragCase } from './probes/drag-perf'
 import { homeVisit } from './probes/home'
+import { homeListsAudit } from './probes/home-lists'
 import { keyboardAudit } from './probes/keyboard'
 import { landscapeParityAudit } from './probes/landscape-parity'
 import { LAYOUT_FINDINGS, layoutAudit, layoutPages } from './probes/layout'
@@ -651,6 +652,17 @@ export const SUITE: Benchmark[] = [
     title:
       'An app update waiting in the installed app (WebKit, 390×844) with a song under way: songs cut off by the update’s page load, updates not taken once the song is paused, songs or their place lost from the mini bar after it',
   },
+  // Home's Recommendations row and Top 100 (probes/home-lists.ts): how many elements Home is made of, and a song on
+  // screen without its picture or title while the lists are flicked, dragged, tabbed through and come back to
+  ...[WEB, PWA_PORTRAIT].map((view): Benchmark => ({
+    id: `home-lists-${view.name}`,
+    metrics: [count('elements'), count('blankSongs'), count('frames', false)],
+    run: homeListsAudit(view.surface),
+    runs: 1,
+    scope: probe('home-lists', ['/']),
+    surface: view.surface,
+    title: `Home’s two long lists on ${view.name}: the elements Home is made of, and songs on screen without a picture or a title while the lists are flicked, dragged, tabbed through and come back to`,
+  })),
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending
     // centred, after load and after coming back to Home (probes/carousel-advance.ts)
