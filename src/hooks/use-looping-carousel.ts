@@ -98,6 +98,8 @@ const driveCarousel = (
   // The scroll position that centres slide 0, and the distance from one slide to the next
   let base = 0
   let pitch = 1
+  // The row's own width when those were measured
+  let measuredAt = 0
   // The slide last seen at the centre, so a resize keeps it there even if the browser re-snapped first
   let centred = homeIndex(0, count, copies)
   // Where the row was last put. The browser may keep scrollLeft to whole pixels
@@ -118,16 +120,25 @@ const driveCarousel = (
   const position = () => (rowX - base) / pitch
   const nearest = () => (glide ? glide.to : Math.round(position()))
 
+  // False while the row has no size (a Home that is hidden): what it last measured stays
   const measure = () => {
     if (slides.length === 0) {
-      return
+      return false
     }
+    // Read first, as it lays the row out. Before that WebKit can answer `auto` for a slide's width: taken as 0, it
+    // opened the row on another song than its first
+    const { clientWidth } = track
     // Laid-out sizes, not drawn boxes: an off-centre slide is scaled towards the centred one, which moves its
     // drawn box but not its place in the row
     const row = getComputedStyle(track)
     const width = pixels(getComputedStyle(slides[0]).width)
-    base = pixels(row.paddingLeft) + width / 2 - track.clientWidth / 2
+    if (clientWidth === 0 || width === 0) {
+      return false
+    }
+    base = pixels(row.paddingLeft) + width / 2 - clientWidth / 2
     pitch = slides.length > 1 ? width + pixels(row.columnGap) : 1
+    measuredAt = clientWidth
+    return true
   }
 
   // What each slide shows now, so a frame writes only to the slides that change
@@ -161,6 +172,8 @@ const driveCarousel = (
   // Whether the browser keeps the row to whole pixels. WebKit does, by cutting the fraction off: a row moving on by
   // itself showed its last pixel 70ms after the rest (2026-11-29, the installed app's view), so it is rounded here
   let wholePixels = false
+  // Whether the row has been put on a song: not before it has a size
+  let placed = false
   const jump = (x: number) => {
     rowX = x
     track.scrollLeft = wholePixels ? Math.round(x) : x
@@ -244,6 +257,9 @@ const driveCarousel = (
   }
 
   const step = (direction: 1 | -1, restMs = STEP_MS) => {
+    if (!placed) {
+      return
+    }
     swipe = null
     recentre()
     // Pressed again during a glide, the row goes on from the speed it has
@@ -261,6 +277,11 @@ const driveCarousel = (
   }
 
   const onScroll = () => {
+    // In a turn the browser moves the row to where its song now is, and says so before the observer below has measured
+    // the new size. Read with the old one, that place is another song's: a turn moved the row on by seven
+    if (!placed || track.clientWidth !== measuredAt) {
+      return
+    }
     // Moved by the browser (keyboard focus), not from here. It may land anywhere, so the cards there are built before
     // this frame is drawn
     if (Math.abs(track.scrollLeft - rowX) >= 1) {
@@ -530,26 +551,28 @@ const driveCarousel = (
     }
   }
 
-  // Keep the same slide centred when the row changes size (rotation, window resize)
-  const observer = new ResizeObserver(() => {
-    if (track.clientWidth === 0) {
+  // On its first song once the row has a size, then the same slide centred when that changes (rotation, window resize)
+  const place = () => {
+    if (!measure()) {
       return
+    }
+    if (!placed) {
+      placed = true
+      snap(false)
+      track.scrollLeft = Math.floor(track.scrollWidth / 2) + 0.75
+      wholePixels = Number.isInteger(track.scrollLeft)
+      snap(true)
     }
     const index = glide ? glide.to : centred
     stopGlide()
     swipe = null
     window.clearTimeout(swipeTimer)
-    measure()
     jump(xOf(index))
     snap(true)
-  })
+  }
+  const observer = new ResizeObserver(place)
 
-  measure()
-  snap(false)
-  track.scrollLeft = Math.floor(track.scrollWidth / 2) + 0.75
-  wholePixels = Number.isInteger(track.scrollLeft)
-  snap(true)
-  jump(xOf(homeIndex(0, count, copies)))
+  place()
   observer.observe(track)
   track.addEventListener('scroll', onScroll, { passive: true })
   // Not passive: a sideways swipe is taken from the browser. An up-or-down one is left to it at its first event,
