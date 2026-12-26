@@ -15,7 +15,6 @@ import {
   playbackRateAtom,
   playerChromeHeldAtom,
   playerChromeOpenAtom,
-  playerVolumeAtom,
   stageClockAtom,
   stageFullscreenAtom,
 } from '@/context/atoms'
@@ -30,19 +29,17 @@ import { cn } from '@/utils/cn'
 
 import { CenterPlayButton, useYouTubeCenterShowing } from './center-play-button'
 import { PlayFlash, usePlayFlash } from './play-flash'
+import { cycleRepeat } from './playback-session'
+import type { StagePhase } from './playback-session'
 import { clampSeek, HOLD_JUMP_MS, holdStep } from './seek-steps'
 import { shortcutFor } from './shortcuts'
 import type { PlayerAction } from './shortcuts'
 import { StageControls, stepSpeed } from './stage-controls'
 import { useIdle } from './use-idle'
-import { useRepeat } from './use-repeat'
+import { usePlayerVolume } from './use-playback'
 import type { SeekFlash } from './use-stage-taps'
 import { TAP_SEEK_SEC, useStageTaps } from './use-stage-taps'
-import type {
-  PlayerVolume,
-  StagePhase,
-  StagePlayer,
-} from './use-you-tube-player'
+import type { StagePlayer } from './use-you-tube-player'
 import { useYouTubePlayer } from './use-you-tube-player'
 import type { VideoFit } from './video-fit'
 import { useVideoAspect, useVideoFit } from './video-fit'
@@ -68,11 +65,11 @@ const coversPhase = (phase: StagePhase) =>
   COVERED_PHASES.has(phase.kind) || (phase.kind === 'playing' && !phase.settled)
 
 // Calls `handler` inside the next trusted click or key press anywhere, while the browser still counts it
-const onNextPress = (handler: () => void) => {
+const onNextPress = (handler: (event: Event) => void) => {
   const types = ['click', 'keydown'] as const
   const listener = (event: Event) => {
     if (event.isTrusted) {
-      handler()
+      handler(event)
     }
   }
   for (const type of types) {
@@ -99,22 +96,10 @@ const LYRICS_TOP: Record<VideoFit, string> = {
 // What sits outside the stage reads from it: the song's clock (the watch page's lyrics), and whether it is the
 // whole screen now (fullscreen, or iPhone's stand-in), which turns the watch page back into the stage alone
 const usePublishStage = (
-  { getTime, seek, pause, subscribeFrame, phase }: StagePlayer,
+  { getTime, seek, pause, subscribeFrame }: StagePlayer,
   fullscreen: boolean,
-  immersive: boolean,
-  onEnded: (() => void) | undefined
+  immersive: boolean
 ) => {
-  // The song played to its end (not repeating): the page decides what plays next
-  const onEndedRef = useRef(onEnded)
-  useLayoutEffect(() => {
-    onEndedRef.current = onEnded
-  })
-  const ended = phase.kind === 'ended'
-  useEffect(() => {
-    if (ended) {
-      onEndedRef.current?.()
-    }
-  }, [ended])
   const setClock = useSetAtom(stageClockAtom)
   useEffect(() => {
     setClock({ getTime, pause, seek, subscribeFrame })
@@ -328,7 +313,7 @@ const StageCover = ({
   )
 }
 
-// The video never got going, even on a player built again (use-you-tube-player.ts › STALL_MS): the spinner gives way
+// The video never got going, even on a player built again (playback-session.ts › STALL_MS): the spinner gives way
 // to this, centred on the video and above the stage's own input layer
 const StallRetry = ({
   phase,
@@ -405,35 +390,25 @@ export const PlayerStage = ({
   onPrevious,
   onNext,
 }: PlayerStageProps) => {
-  const [storedVolume, setStoredVolume] = useAtom(playerVolumeAtom)
-  // Browsers block unmuted autoplay until the viewer has interacted with the
-  // site; the muted retry is temporary and never written to storedVolume
-  const [autoplayMuted, setAutoplayMuted] = useState(false)
-  const volume = autoplayMuted ? { ...storedVolume, muted: true } : storedVolume
-  const setVolume = (next: PlayerVolume) => {
-    setAutoplayMuted(false)
-    setStoredVolume(next)
-  }
-  const repeat = useRepeat(videoId)
+  const { allowSound, refused, saved, setVolume, volume } = usePlayerVolume()
   const { fullscreen, immersive, setImmersive, shown, toggleFullscreen } =
     useFullscreen()
   const player = useYouTubePlayer({
-    onBlocked: () => {
-      setAutoplayMuted(true)
-    },
     onEvent,
+    onOver: onEnded,
     quirks,
-    repeat,
     videoId,
-    volume,
   })
   const { phase, stageRef, boxRef } = player
 
   const aspect = useVideoAspect(videoId)
   const { fit, toggleFit } = useVideoFit()
 
-  const autoplayedRef = useRef(false)
-  const { play, unlockSound } = player
+  // A song that goes on from the mini bar was started there. One that never got going there is opened again
+  const autoplayedRef = useRef(
+    !['loading', 'ready', 'error', 'stalled'].includes(phase.kind)
+  )
+  const { play } = player
   const isReady = phase.kind === 'ready'
   useEffect(() => {
     if (!(autoplay && isReady) || autoplayedRef.current) {
@@ -445,19 +420,22 @@ export const PlayerStage = ({
 
   // While the song is muted only because the browser refused sound, the next tap or key anywhere turns it
   // on: that press is the permission the browser waits for, and it lasts the visit (see youtube-engine). A listener
-  // who muted the player keeps it muted: the press only ends the refusal
-  const savedMute = storedVolume.muted
+  // who muted the player keeps it muted: the press only ends the refusal. M is left
+  // to its shortcut, which unmutes: with the refusal ended first it would mute
   useEffect(
     () =>
-      autoplayMuted
-        ? onNextPress(() => {
-            if (!savedMute) {
-              unlockSound()
+      refused
+        ? onNextPress((event) => {
+            if (
+              !(event instanceof KeyboardEvent) ||
+              !playerOwnsKey(event) ||
+              shortcutFor(event) !== 'mute'
+            ) {
+              allowSound()
             }
-            setAutoplayMuted(false)
           })
         : undefined,
-    [autoplayMuted, savedMute, unlockSound]
+    [refused, allowSound]
   )
 
   const mouse = useMediaQuery('(pointer: fine)')
@@ -571,7 +549,7 @@ export const PlayerStage = ({
     tapStage: taps.forward,
   }
 
-  usePublishStage(player, fullscreen, immersive, onEnded)
+  usePublishStage(player, fullscreen, immersive)
 
   // What only a key reaches from here: the speed (the bar's Playback Speed menu) and the lyrics over the video (the
   // rail's Lyrics toggle)
@@ -771,14 +749,14 @@ export const PlayerStage = ({
         }}
       />
 
-      {autoplayMuted && (
+      {refused && (
         // In a narrow watch page's small video the controls' middle row stands where the pill does: while they
         // show, the bar's own Unmute does its job and the pill steps aside
         <button
           type='button'
           data-unmute-pill
           onClick={() => {
-            setVolume({ ...storedVolume, muted: false })
+            setVolume({ ...saved, muted: false })
           }}
           className={cn(
             'absolute top-[calc(var(--topbar-h)+0.5rem+var(--notices-h,0px)+var(--preview-banner-h,0px))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-black/60 px-5 py-2.5 text-base font-medium whitespace-nowrap text-white shadow-lg backdrop-blur-md transition duration-300 hover:bg-black/80',
@@ -808,8 +786,8 @@ export const PlayerStage = ({
       <StageControls
         player={flashingPlayer}
         visible={controlsVisible}
-        repeat={repeat.mode}
-        onCycleRepeat={repeat.handleCycle}
+        repeat={player.repeat}
+        onCycleRepeat={cycleRepeat}
         fullscreen={shown}
         onToggleFullscreen={toggleFullscreen}
         theater={theater}
