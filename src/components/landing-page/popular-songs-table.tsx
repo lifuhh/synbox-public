@@ -7,6 +7,7 @@ import { Link } from 'react-router'
 import LoadError from '@/components/shared/load-error'
 import { MarqueeText } from '@/components/shared/marquee-text'
 import { Skeleton } from '@/components/ui/skeleton'
+import { observeEveryMove } from '@/lib/near-view'
 import {
   useGetChartsPlaylist,
   useKaraokeIds,
@@ -162,6 +163,7 @@ const SongRows = ({
     count: songs.length,
     estimateSize: rowPitch,
     getScrollElement: () => box,
+    observeElementOffset: observeEveryMove,
     overscan: NEAR_ROWS,
   })
   const near = new Set(virtualizer.getVirtualItems().map(({ index }) => index))
