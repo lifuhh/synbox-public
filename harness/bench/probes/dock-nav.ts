@@ -222,7 +222,7 @@ const freezeOf = async (page: Page, to: string): Promise<number> => {
   return await longest
 }
 
-/** Where Home stands: its scroll, the charts\x27, and the song in the middle of the Recommendations row. `move` first
+/** Where Home stands: its scroll, the charts', and the song in the middle of the Recommendations row. `move` first
  * takes the two lists off where a new Home starts */
 const homePlaces = async (page: Page, move = false): Promise<string> => {
   const places = page.evaluate(async (moved) => {
@@ -310,7 +310,7 @@ const wrongPages = async (page: Page, full: number): Promise<string[]> => {
   }
   await tapTab(page, '/')
   await arrive(page, '/')
-  // The glide by script, a step a frame for as long as Home takes them: a browser\x27s own could be over before the tap on
+  // The glide by script, a step a frame for as long as Home takes them: a browser's own could be over before the tap on
   // a busy machine
   await page.evaluate(() => {
     const box = document.querySelector('[data-scroll-top]')
