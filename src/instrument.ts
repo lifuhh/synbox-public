@@ -4,9 +4,11 @@ import type { EarlyError } from '@/lib/error-reports'
 import { firstScreenIn } from '@/lib/first-screen'
 import { BE_ADDRESS, LOOKUP_ADDRESS } from '@/lib/synbox-flask/address'
 
-// No DSN (local runs without one) leaves the SDK disabled
+// Without a DSN the SDK stays off. A build served on this machine has the live site's DSN and calls itself production, so
+// the page's address decides: the live site and Netlify's previews are https, a local server isn't
+const deployed = window.location.protocol === 'https:'
 Sentry.init({
-  dsn: import.meta.env.VITE_SENTRY_DSN,
+  dsn: deployed ? import.meta.env.VITE_SENTRY_DSN : undefined,
   environment: import.meta.env.MODE,
   // The browser's note that a resize callback resized something again; harmless, and what Netlify's
   // deploy bot reported on every deploy
