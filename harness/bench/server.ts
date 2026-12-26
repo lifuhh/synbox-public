@@ -88,11 +88,12 @@ const respond = (
   req: Request,
   body: string,
   contentType: string,
-  status: number
+  status: number,
+  cache = 'no-store'
 ): Response => {
   const accept = req.headers.get('accept-encoding') ?? ''
   const headers: Record<string, string> = {
-    'cache-control': 'no-store',
+    'cache-control': cache,
     'content-type': contentType,
   }
   if (accept.includes('br') && TEXT.test(contentType) && body.length > 1024) {
@@ -145,6 +146,8 @@ export const serveBuild = (opts: {
   fixturesDir: string
   mode: ApiMode
   port?: number
+  /** Cache headers for the API paths that have one on the live site. Without it no answer is kept */
+  apiCache?: Record<string, string>
 }): BenchServer => {
   const proxies = proxiesFrom(opts.repoTop)
   precompress(opts.distDir)
@@ -156,6 +159,7 @@ export const serveBuild = (opts: {
   }
 
   const api = async (req: Request, upstream: string): Promise<Response> => {
+    const cache = opts.apiCache?.[new URL(req.url).pathname]
     // A bench run never writes to production: every listen it played went to the real Worker, and one test song
     // showed 1,914 listens (2026-10-24). The app ignores what a write answers, so an empty success does
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -169,7 +173,7 @@ export const serveBuild = (opts: {
         req.headers.get('accept')
       )
       counts[how] += 1
-      return respond(req, answer.body, answer.contentType, answer.status)
+      return respond(req, answer.body, answer.contentType, answer.status, cache)
     }
     const res = await fetch(upstream, {
       // The YouTube function passes the page's referrer on to Google; give it the production one
@@ -184,7 +188,8 @@ export const serveBuild = (opts: {
       req,
       await res.text(),
       res.headers.get('content-type') ?? 'application/octet-stream',
-      res.status
+      res.status,
+      cache
     )
   }
 

@@ -22,7 +22,8 @@ export type Surface =
   | { kind: 'desktop'; engine: 'chromium' }
   | {
       kind: 'phone'
-      engine: 'webkit'
+      /** An iPhone's; Chromium stands for an Android phone where a tool compares the two (slow-line.ts) */
+      engine: 'webkit' | 'chromium'
       orientation: 'portrait' | 'landscape'
       /** Opened from the Home Screen: the installed app's own layout (tab bar, short top bar) */
       installed?: true

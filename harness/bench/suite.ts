@@ -22,6 +22,7 @@ import { controlShadeAudit } from './probes/control-shade'
 import { DOCK_NAV_FINDINGS, dockNavAudit } from './probes/dock-nav'
 import { sizeDragAudit } from './probes/drag-perf'
 import type { DragCase } from './probes/drag-perf'
+import { firstPicturesAudit } from './probes/first-pictures'
 import { homeVisit } from './probes/home'
 import { homeListsAudit } from './probes/home-lists'
 import { keyboardAudit } from './probes/keyboard'
@@ -752,6 +753,20 @@ export const SUITE: Benchmark[] = [
     scope: probe('home-lists', ['/']),
     surface: view.surface,
     title: `Home’s two long lists on ${view.name}: the elements Home is made of, and songs on screen without a picture or a title while the lists are flicked, dragged, tabbed through and come back to`,
+  })),
+  ...[WEB, PWA_PORTRAIT].map((view): Benchmark => ({
+    id: `first-pictures-${view.name}`,
+    metrics: [
+      count('wrongFirst'),
+      count('aheadOfLargest'),
+      count('turnedAway'),
+      count('offScreenFirst', false),
+    ],
+    run: firstPicturesAudit(view.surface),
+    runs: 1,
+    scope: probe('first-pictures', ['/']),
+    surface: view.surface,
+    title: `Home’s pictures on a first visit on ${view.name}: openings of the Recommendations row on a song whose picture is not the one marked to come first, pictures of the row asked for ahead of it, and turns that leave it on another song`,
   })),
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending

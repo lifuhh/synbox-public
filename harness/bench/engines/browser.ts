@@ -6,15 +6,25 @@ import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { chromium, webkit } from 'playwright'
-import type { Browser, BrowserContext, Page, Request, Route } from 'playwright'
+import type {
+  Browser,
+  BrowserContext,
+  BrowserContextOptions,
+  Page,
+  Request,
+  Route,
+} from 'playwright'
 
 import { isRecord, parseJson } from '../json'
 import {
@@ -386,19 +396,15 @@ export const ALL_VIEWS: View[] = [WEB, PWA_PORTRAIT, PWA_LANDSCAPE]
 
 const browsers = new Map<string, Promise<Browser>>()
 
+const CHROME = {
+  args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+  channel: 'chrome',
+}
+
 const launch = async (engine: Surface['engine']): Promise<Browser> => {
   let b = browsers.get(engine)
   if (!b) {
-    b =
-      engine === 'chromium'
-        ? chromium.launch({
-            args: [
-              '--autoplay-policy=no-user-gesture-required',
-              '--mute-audio',
-            ],
-            channel: 'chrome',
-          })
-        : webkit.launch()
+    b = engine === 'chromium' ? chromium.launch(CHROME) : webkit.launch()
     browsers.set(engine, b)
   }
   return await b
@@ -463,21 +469,57 @@ const assertSurface = (surface: Surface) => {
   }
 }
 
+const contextOf = async (
+  engine: Surface['engine'],
+  settings: BrowserContextOptions,
+  profile = false
+) => {
+  if (!profile) {
+    const browser = await launch(engine)
+    const context = await browser.newContext(settings)
+    return {
+      close: async () => {
+        await context.close()
+      },
+      context,
+    }
+  }
+  const folder = mkdtempSync(path.join(tmpdir(), 'synbox-profile-'))
+  const context =
+    engine === 'chromium'
+      ? await chromium.launchPersistentContext(folder, {
+          ...CHROME,
+          ...settings,
+        })
+      : await webkit.launchPersistentContext(folder, settings)
+  return {
+    close: async () => {
+      await context.close()
+      rmSync(folder, { force: true, recursive: true })
+    },
+    context,
+  }
+}
+
 export const open = async (
   surface: Surface,
   opts: {
     cpu?: number
     lookup?: 'replay' | 'live'
     scale?: number
+    /** A browser of its own with an empty profile on disk, as a visitor's. Every other context is a private window, where
+     *  Chrome ignores a preconnect and WebKit keeps nothing in its cache */
+    profile?: boolean
+    /** A proxy the page goes through (engines/line.ts) */
+    proxy?: { server: string }
     serviceWorkers?: 'allow' | 'block'
     video?: { dir: string; scale: number }
   } = {}
 ): Promise<Opened> => {
   assertSurface(surface)
-  const browser = await launch(surface.engine)
   const phone = surface.kind === 'phone'
   const viewport = phone ? VIEWPORTS[phoneKey(surface)] : VIEWPORTS.desktop
-  const context = await browser.newContext({
+  const settings: BrowserContextOptions = {
     deviceScaleFactor: opts.scale ?? (phone ? 3 : 1),
     hasTouch: phone,
     isMobile: phone,
@@ -492,9 +534,15 @@ export const open = async (
             },
           },
         }),
+    proxy: opts.proxy,
     serviceWorkers: opts.serviceWorkers ?? 'allow',
     viewport,
-  })
+  }
+  const { close, context } = await contextOf(
+    surface.engine,
+    settings,
+    opts.profile
+  )
   await context.route(/sentry\.io/u, async (route) => {
     await route.abort()
   })
@@ -629,9 +677,7 @@ export const open = async (
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: opts.cpu })
   }
   return {
-    close: async () => {
-      await context.close()
-    },
+    close,
     context,
     page,
     safe,
