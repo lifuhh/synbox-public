@@ -41,6 +41,12 @@
 // CLOCK_MS: this WebKit reports the timeline in whole milliseconds, so a gap between two frames is off by up to 1ms
 // and so is a time since the first frame; 2ms covers both.
 //
+// Two clocks: under load the timeline can be read stale, a frame's offsets already newer than its time, and the next
+// frame's gap makes up for it (13ms then 26ms where the frames' own times say 23ms then 15ms, 2026-12-26; 11ms for 17ms,
+// 2026-12-16). So a step's budget, and nothing else, takes the longer of the two clocks' gaps; each step only that lets
+// pass is noted ("frame clock"), in the notes and in frames.json. The cost: on a frame where the clocks disagree, a real
+// jump no longer than the curve covers in the difference passes.
+//
 // Stalls, as in probes/motion.ts: a step over its budget across a stalled frame (over `stallLimit`: 50ms, or three
 // median frames) is the machine's, not counted; the three changes are recorded again, up to REDOS times, and each is
 // judged on its first recording where no stall hid a jump. Stalled on every attempt is no sample (`machine stalled`).
@@ -493,19 +499,37 @@ class Judgement {
     }
   }
 
-  /** Frame i's gap on the animations' clock; the first frame's is one refresh */
-  gap(i: number): number {
+  /** Frame i's gap on one clock; the first frame's is one refresh */
+  private gap(i: number, clock: 't' | 'tl'): number {
     const prev = this.frames[i - 1]
-    return prev === undefined ? VSYNC_MS : this.frames[i].tl - prev.tl
+    return prev === undefined ? VSYNC_MS : this.frames[i][clock] - prev[clock]
   }
 
   /**
-   * A step of `size` into frame i against `budget`: a teleport when over, or, across a stalled frame (this gap or
-   * the one before: what moved during a stall can show a frame late), the machine's
+   * A step of `size` into frame i against what the curve allows in the longer of the two clocks' gaps (see "Two
+   * clocks" above): a teleport when over, or, across a stalled frame (this gap or the one before: what moved during a
+   * stall can show a frame late), the machine's
    */
-  step(i: number, what: string, size: number, budget: number, text: string) {
+  step(
+    i: number,
+    what: string,
+    size: number,
+    curve: {
+      budgetIn: (gapMs: number) => number
+      shown: (v: number) => string
+    },
+    moved: string
+  ) {
+    const animated = this.gap(i, 'tl')
+    const longer = Math.max(animated, this.gap(i, 't'))
+    const budget = curve.budgetIn(longer)
     this.out.worst.stepShare = Math.max(this.out.worst.stepShare, size / budget)
     if (size <= budget) {
+      if (size > curve.budgetIn(animated)) {
+        this.out.notes.push(
+          `${this.kind}: frame clock: ${what} at frame ${i} passed on the frame's own ${longer.toFixed(0)}ms, over budget on the animations' ${animated.toFixed(0)}ms`
+        )
+      }
       return
     }
     const at = (j: number) =>
@@ -522,7 +546,11 @@ class Judgement {
       }
       return
     }
-    this.flag('teleports', what, text)
+    this.flag(
+      'teleports',
+      what,
+      `${moved} in one frame (frame ${i}, ${longer.toFixed(0)}ms after the one before; the curve allows ${curve.shown(budget)})`
+    )
   }
 
   done(): NavJudged {
@@ -587,22 +615,24 @@ const judgePage = (
   const start = way < 0 ? highest : lowest
   const end = way < 0 ? lowest : highest
   const name = `the page ${which === 'top' ? 'on top' : 'underneath'}`
+  const curve = {
+    budgetIn: (gapMs: number) =>
+      travel * maxEasedStep(SLIDE_EASE, (gapMs + CLOCK_MS) / SLIDE_MS) +
+      NOISE_PX,
+    shown: px,
+  }
   let before = start
   for (let i = first; i <= last; i += 1) {
     const s = j.frames[i].page?.[snapshot]
     if (s === null || s === undefined) {
       continue
     }
-    const gapMs = j.gap(i)
-    const budget =
-      travel * maxEasedStep(SLIDE_EASE, (gapMs + CLOCK_MS) / SLIDE_MS) +
-      NOISE_PX
     j.step(
       i,
       which,
       Math.abs(s.x - before),
-      budget,
-      `${name} jumped ${px(Math.abs(s.x - before))} in one frame (frame ${i}: ${px(before)} → ${px(s.x)}, ${gapMs.toFixed(0)}ms after the one before; the curve allows ${px(budget)})`
+      curve,
+      `${name} jumped ${px(Math.abs(s.x - before))} (${px(before)} → ${px(s.x)})`
     )
     if ((s.x - before) * way < -NOISE_PX) {
       j.flag(
@@ -732,6 +762,11 @@ const judgeSlide = (
 const judgeFade = (j: Judgement, [first, last]: [number, number]) => {
   const t0 = j.frames[first].tl
   const tolerance = maxEasedStep(FADE_EASE, CLOCK_MS / FADE_MS) + OPACITY_NOISE
+  const curve = {
+    budgetIn: (gapMs: number) =>
+      maxEasedStep(FADE_EASE, (gapMs + CLOCK_MS) / FADE_MS) + OPACITY_NOISE,
+    shown: (v: number) => v.toFixed(2),
+  }
   let before = { new: 0, old: 1 }
   let faded: number | null = null
   for (let i = first; i <= last; i += 1) {
@@ -752,17 +787,14 @@ const judgeFade = (j: Judgement, [first, last]: [number, number]) => {
     if (root === null) {
       continue
     }
-    const gapMs = j.gap(i)
-    const budget =
-      maxEasedStep(FADE_EASE, (gapMs + CLOCK_MS) / FADE_MS) + OPACITY_NOISE
     for (const side of ['new', 'old'] as const) {
       const change = root[side] - before[side]
       j.step(
         i,
         side,
         Math.abs(change),
-        budget,
-        `the ${side} page's opacity ${before[side].toFixed(2)} → ${root[side].toFixed(2)} in one frame (frame ${i}, ${gapMs.toFixed(0)}ms after the one before; the curve allows ${budget.toFixed(2)})`
+        curve,
+        `the ${side} page's opacity ${before[side].toFixed(2)} → ${root[side].toFixed(2)}`
       )
       if (change * (side === 'new' ? 1 : -1) < -OPACITY_NOISE) {
         j.flag(
@@ -1022,7 +1054,10 @@ export const navRun = async (
     writeFileSync(
       path.join(artifactDir, 'frames.json'),
       JSON.stringify(
-        attempts.length === 1 ? attempts[0] : { attempts },
+        {
+          ...(attempts.length === 1 ? attempts[0] : { attempts }),
+          notes: Object.values(kept).flatMap((j) => j.notes),
+        },
         null,
         1
       )
