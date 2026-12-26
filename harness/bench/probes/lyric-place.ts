@@ -39,13 +39,13 @@ const REST_FRAMES = 30
 const REST_LIMIT_MS = 15_000
 /** Past this a move is a move; below it, subpixel rounding */
 const MOVED_PX = 1
-/** How long after the first drawn frame the lyrics are watched, or until their fonts are in if that is later */
+/** How long the lyrics are watched from their first drawn frame, and from the last of their fonts if that comes later */
 const OPEN_MS = 1000
 /** The app waited for the fonts when it kept the lyrics unseen this long. Under its own 3 s, as a busy page sees them
  * laid out late; lyrics drawn sooner without their fonts are the app's fault, and judged */
 const WAITED_MS = 2000
 /** Times one visit is opened while its fonts come late */
-const OPENINGS = 4
+const OPENINGS = 6
 
 /** What holds a place, and the shared link's other fields, which a visit must not keep either */
 const PLACE_KEYS = [
@@ -124,6 +124,7 @@ const watchOpening = ({ forMs, waitedMs }: Record<string, number>) => {
     [...document.fonts].some((face) => face.family.includes('Noto Sans JP'))
   let laid = 0
   let since = 0
+  let quietSince = 0
   const look = () => {
     if (
       laid === 0 &&
@@ -149,9 +150,12 @@ const watchOpening = ({ forMs, waitedMs }: Record<string, number>) => {
         }
       }
     }
+    if (since > 0 && (quietSince === 0 || !fontsIn())) {
+      quietSince = performance.now()
+    }
     opening.over =
       opening.fontsLateAfter !== null ||
-      (since > 0 && performance.now() - since >= forMs && fontsIn())
+      (since > 0 && performance.now() - quietSince >= forMs)
     if (!opening.over) {
       requestAnimationFrame(look)
     }
