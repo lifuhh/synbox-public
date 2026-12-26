@@ -705,8 +705,8 @@ const fitSong = (
   }
 }
 
-// One of Two Lines' lines, standing on its floor (the upper one --upper-floor over the rows' floor), so a line that
-// wraps taller grows upward. Both share one grid cell, which is as tall as the taller of them stands
+// One of Two Lines' lines, standing on its floor (the upper one risen over the rows' floor by the margin TwoRows sets),
+// so a line that wraps taller grows upward. Both share one grid cell, which is as tall as the taller of them stands
 const TwoLineRow = ({
   line,
   start,
@@ -727,9 +727,7 @@ const TwoLineRow = ({
       // Between lines, dimmed as the next passage draws it (its first line is the upper one), so singing resumes with
       // no fade
       (line === null ? !start : line === 'next') && 'opacity-75',
-      start
-        ? 'lyric-stagger-start mb-[var(--upper-floor,0px)]'
-        : 'lyric-stagger-end'
+      start ? 'lyric-stagger-start' : 'lyric-stagger-end'
     )}>
     {children}
   </div>
@@ -767,10 +765,33 @@ const watchResize = (boxes: Element[], read: () => void) => {
   }
 }
 
+// The spacer under the rows' block, from anything in the block: its height is the rows' floor (globals.css ›
+// lyrics-floor), and --rows-home is set on it, the one element that reads it
+const spacerUnder = (inside: Element) => {
+  const spacer = inside.closest('.player-lyrics-overlay')?.nextElementSibling
+  return spacer instanceof HTMLElement ? spacer : null
+}
+
 // What the rows' lines wrap by: the block's width, their size (the gap between them is a share of it, and unlike a height
 // isn't rounded) and their font, which a one-row line's height tells
 const rowsSizeOf = (floor: HTMLElement, home: HTMLElement) =>
   `${floor.offsetWidth} ${getComputedStyle(floor.parentElement ?? floor).rowGap} ${home.offsetHeight}`
+
+// A copy of the song laid out unseen, to be measured. WebKit restyles everything under an element whose inherited style
+// changed, whether it reads the change or not, and the copy is most of the page: 50 to 80ms a change on a laptop. What
+// changes over it while the lyrics are used is held still for it: the colours while a hue is dragged, and the grab
+// cursor. No size, as it is measured at the rows' own
+const UNSEEN_COPY =
+  'pointer-events-none invisible absolute inset-x-0 top-0 h-0 cursor-default overflow-hidden'
+const UNSEEN_COPY_STILL: CssVars = {
+  '--lyric-accent': 'transparent',
+  '--lyric-glow': 'transparent',
+}
+
+// The docked place's height changes with every step of a Lyrics Size drag, and --dock-on with every frame of docking.
+// Both are held at 0 in the rows' grid, for the unseen copies and the lines alike. Nothing in there may read them:
+// take them from the rows' area
+const DOCK_STILL: CssVars = { '--dock-on': 0, '--docked-h': '0px' }
 
 // Two Lines, the two-way karaoke screen, built up from the floor so a line change moves as little as it can (owner,
 // 2026-10-25): the lower line (at the right) stands on the rows' floor, which DraggableLyrics places (`floor`), so
@@ -872,15 +893,14 @@ const TwoRows = ({
           ? Math.max(placed.current.floor, next)
           : next
       placed.current = { floor: held, line: upperLine, size }
-      // On the lines' own box, not the rows' grid: the unseen copy of the song is in the grid, and WebKit restyles all
-      // of it with every variable that changes over it
-      floor.style.setProperty('--upper-floor', `${held}px`)
+      // On its own row, as a style: a variable set above the rows restyles the song's unseen copy in them
+      upper.style.marginBottom = `${held}px`
       // A one-row pair's height: how far over the floor the lines reach with the rows dragged to the top
       // (globals.css › lyrics-floor)
-      const area = grid.closest<HTMLElement>('[data-lyric-rows-area]')
+      const under = spacerUnder(grid)
       const pair = `${2 * home.offsetHeight + gap}px`
-      if (area && area.style.getPropertyValue('--rows-home') !== pair) {
-        area.style.setProperty('--rows-home', pair)
+      if (under && under.style.getPropertyValue('--rows-home') !== pair) {
+        under.style.setProperty('--rows-home', pair)
       }
     }
     place.current()
@@ -902,11 +922,12 @@ const TwoRows = ({
   return (
     <div
       ref={gridRef}
+      style={DOCK_STILL}
       className={cn(
         'relative lyric-rows-gap lyric-stagger-rows',
         STAGGER_SIZE.japanese
       )}>
-      {/* The floor is this box's bottom: the lower line stands on it, the upper one --upper-floor above it */}
+      {/* The floor is this box's bottom: the lower line stands on it, the upper one risen above it */}
       <div
         ref={floorRef}
         data-lyric-floor
@@ -935,7 +956,11 @@ const TwoRows = ({
           scale. The rows' size and gap, so the gap reads at the size tried */}
       <div
         aria-hidden
-        className='pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden lyric-stagger-rows [--lyric-scale:1] [--row-fit:1]'>
+        style={UNSEEN_COPY_STILL}
+        className={cn(
+          UNSEEN_COPY,
+          'lyric-stagger-rows [--lyric-scale:1] [--row-fit:1]'
+        )}>
         <div
           ref={linesRef}
           className={cn('lyric-rows-gap', STAGGER_SIZE.japanese)}>
@@ -944,11 +969,9 @@ const TwoRows = ({
       </div>
       <div
         aria-hidden
+        style={UNSEEN_COPY_STILL}
         // The type at the rows' own size, not shrunk with them: the copies' room above is in em
-        className={cn(
-          'pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden [--row-fit:1]',
-          STAGGER_SIZE.japanese
-        )}>
+        className={cn(UNSEEN_COPY, '[--row-fit:1]', STAGGER_SIZE.japanese)}>
         <div ref={reserveRef} data-docked-reserve>
           {songTranslations}
         </div>
@@ -1026,8 +1049,8 @@ const translationHandleOf = (layer: HTMLElement) =>
     '[data-lyric-translation] [data-lyrics-style-toggle]'
   )
 
-// The vertical move an element's `translate` and `transform` add (the upper row's --upper-floor, the pair's
-// --pair-drop: Tailwind's translate-y-* sets `translate`): layout offsets leave both out
+// The vertical move an element's `translate` and `transform` add (Tailwind's translate-y-* sets `translate`): layout
+// offsets leave both out
 const shiftOf = (element: Element) => {
   const style = getComputedStyle(element)
   const [, y = '0'] =
@@ -1056,14 +1079,12 @@ const shownRowsOf = (layer: HTMLElement) =>
     ),
   ].filter((row) => row.offsetHeight > 0)
 
-// The shape of the rows' lines, wherever their block stands: each one's height, and the upper one's floor over the lower
+// The shape of the rows' lines, wherever their block stands: each one's height, and the upper one's rise over the lower
+// one's floor (its margin, set by TwoRows)
 const rowsShapeOf = (layer: HTMLElement) =>
-  [
-    layer
-      .querySelector<HTMLElement>('[data-lyric-floor]')
-      ?.style.getPropertyValue('--upper-floor'),
-    ...shownRowsOf(layer).map((row) => row.offsetHeight),
-  ].join(' ')
+  shownRowsOf(layer)
+    .map((row) => `${row.offsetHeight} ${row.style.marginBottom}`)
+    .join(' ')
 
 // The rows' drawn lines within the lyrics' layer: their boxes, not their block, which also holds the docked place
 const rowsTextOf = (layer: HTMLElement): Span | null => {
@@ -1111,7 +1132,8 @@ const ownDockedHeightOf = (layer: HTMLElement) => {
   return copy?.offsetHeight ?? null
 }
 
-// The height the rows' block keeps for the docked translation (fitSong), read from anything within it
+// The height the rows' block keeps for the docked translation (fitSong), read from the block or its docked place, not
+// from the rows' lines, which hold it at 0 (TwoRows)
 const dockedRoomOf = (element: Element) =>
   pixels(getComputedStyle(element).getPropertyValue('--docked-h'))
 
@@ -1438,7 +1460,7 @@ const watchRows = (layer: HTMLElement, rows: HTMLElement, read: () => void) => {
 
 // Calls `read` when the rows' block or the translation on its own may stand elsewhere, resized or not; returns the
 // cleanup. The spacer under the block is the height of the rows' floor (globals.css › lyrics-floor), so whatever moves
-// the floor resizes it; the upper line's floor, the fit and the docked place are written as styles. A move that eases
+// the floor resizes it; the upper line's rise, the fit and the docked place are written as styles. A move that eases
 // is read at its end: on their way the rows may only pass over the translation
 const watchPlaces = (
   layer: HTMLElement,
@@ -1449,10 +1471,9 @@ const watchPlaces = (
   const under = area?.querySelector(
     '.player-lyrics-overlay'
   )?.nextElementSibling
-  const floor = area?.querySelector('[data-lyric-floor]')
-  const grid = floor?.parentElement
+  const grid = area?.querySelector('[data-lyric-floor]')?.parentElement
   const room = handle.closest('.player-lyrics-overlay')?.parentElement
-  if (!(area && under && floor && grid && room)) {
+  if (!(area && under && grid && room)) {
     return watchResize([handle], read)
   }
   const moved = () => {
@@ -1461,7 +1482,12 @@ const watchPlaces = (
     }
   }
   const styles = new MutationObserver(moved)
-  for (const styled of [area, grid, floor]) {
+  for (const styled of [
+    area,
+    grid,
+    under,
+    ...area.querySelectorAll('[data-lyric-row]'),
+  ]) {
     styles.observe(styled, { attributeFilter: ['style'] })
   }
   under.addEventListener('transitionend', read)
@@ -1485,12 +1511,13 @@ const watchPlaces = (
 // size the rows got (the room for the docked translation, and a one-row pair's height)
 const placeRoomOf = (layer: HTMLElement, scale: number) => {
   const area = layer.querySelector<HTMLElement>('[data-lyric-rows-area]')
+  const rows = area?.querySelector('[data-lyric-floor]')
   return [
     scale,
     layer.clientWidth,
     layer.clientHeight,
     area?.style.getPropertyValue('--docked-h'),
-    area?.style.getPropertyValue('--rows-home'),
+    rows ? spacerUnder(rows)?.style.getPropertyValue('--rows-home') : undefined,
   ].join(' ')
 }
 

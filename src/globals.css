@@ -1059,6 +1059,13 @@
   initial-value: 1;
 }
 
+/* Set on the spacer itself, the one element that reads it: inherited, every change would restyle all that stands beside
+   it too. Any syntax, not a length, which is rounded as it is read: a drag then saves the rows a hair off */
+@property --rows-home {
+  syntax: '*';
+  inherits: false;
+}
+
 @property --dock-on {
   syntax: '<number>';
   inherits: true;
