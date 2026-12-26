@@ -12,6 +12,9 @@
 // - pressed: Translations hidden and shown, Karaoke Style off and on, twice each, by the player's own controls: the
 //   saved place ends as it began (`roundTrips`), for rows moved off the foot and for rows nobody has moved.
 // Each failure counts 1 and says what was written or how far it moved.
+// The app lays a song out unseen until its fonts are in, for 3 s at most (src/hooks/use-fonts-in.ts). A busy machine can
+// take longer to hand them over, and then the font rewraps lines already drawn, which says nothing of the app: such a
+// visit is no sample and is opened again (`fontsLate`), OPENINGS times at most, then the audit fails without one.
 
 import path from 'node:path'
 
@@ -26,13 +29,23 @@ import {
   twoRowsHeld,
 } from './layout'
 
-const LIMIT_MS = 150_000
-/** A place comes to rest: a 200ms ease, and what the app does after a resize */
+/** About a minute alone; a machine with every audit slot taken needed over 150 s once */
+const LIMIT_MS = 240_000
+/** A place comes to rest: a 200ms ease, and what the app does after a resize. By the clock at least this long, and by the
+ * page's own frames this many with nothing moving: a starved page took over a second for what takes 300ms */
 const SETTLE_MS = 700
+const REST_FRAMES = 30
+/** Longest wait for that; then the place is read wherever it is */
+const REST_LIMIT_MS = 15_000
 /** Past this a move is a move; below it, subpixel rounding */
 const MOVED_PX = 1
-/** How long after the first drawn frame the lyrics are watched */
+/** How long the lyrics are watched from their first drawn frame, and from the last of their fonts if that comes later */
 const OPEN_MS = 1000
+/** The app waited for the fonts when it kept the lyrics unseen this long. Under its own 3 s, as a busy page sees them
+ * laid out late; lyrics drawn sooner without their fonts are the app's fault, and judged */
+const WAITED_MS = 2000
+/** Times one visit is opened while its fonts come late */
+const OPENINGS = 6
 
 /** What holds a place, and the shared link's other fields, which a visit must not keep either */
 const PLACE_KEYS = [
@@ -51,13 +64,18 @@ const KARAOKE = {
 /** Theme, backdrop, size, anchor, portrait anchor, hue, Karaoke size (src/lib/lyrics-style.ts › encodeSharedStyle) */
 const SHARED_STYLE = '3.sunset.shadow.80.100.0.20.110'
 
-interface OpenMove {
+interface Opening {
+  /** How far each went from where its first frame drew it, in px */
   rows: number
   translation: number
+  /** The app waited for the fonts and showed the lyrics without them: how long it had waited, in ms */
+  fontsLateAfter: number | null
+  /** Watched long enough, or not worth watching */
+  over: boolean
 }
 declare global {
   interface Window {
-    __openMove?: OpenMove
+    __opening?: Opening
   }
 }
 
@@ -66,7 +84,7 @@ declare global {
  * them. A place, not the text's edge: on a first visit a line can wrap into one row more until its font arrives, which
  * moves its edge and not its place (the top it hangs from docked, its centre on its own)
  */
-const watchOpening = (forMs: number) => {
+const watchOpening = ({ forMs, waitedMs }: Record<string, number>) => {
   const read = {
     rows: () => {
       const row = document.querySelector(
@@ -92,32 +110,102 @@ const watchOpening = (forMs: number) => {
   const first: Partial<
     Record<keyof typeof read, { at: number; text: string | null }>
   > = {}
-  const moved: OpenMove = { rows: 0, translation: 0 }
-  window.__openMove = moved
+  const opening: Opening = {
+    fontsLateAfter: null,
+    over: false,
+    rows: 0,
+    translation: 0,
+  }
+  window.__opening = opening
+  // The Japanese font's stylesheet comes on its own (src/lib/cjk-fonts.ts): before it, nothing says a font is missing
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
+  const fontsIn = () =>
+    document.fonts.status === 'loaded' &&
+    [...document.fonts].some((face) => face.family.includes('Noto Sans JP'))
+  let laid = 0
   let since = 0
+  let quietSince = 0
   const look = () => {
+    if (
+      laid === 0 &&
+      document.querySelector('[data-lyric-rows-area] [data-rows-home]')
+    ) {
+      laid = performance.now()
+    }
     for (const key of ['rows', 'translation'] as const) {
       const now = read[key]()
       if (now !== null) {
-        since ||= performance.now()
+        if (since === 0) {
+          since = performance.now()
+          const waited = since - laid
+          opening.fontsLateAfter =
+            waited >= waitedMs && !fontsIn() ? waited : null
+        }
         const before = first[key]
         // The player's time passes through 0 as it begins, which can draw another line: judged from its own first frame
         if (before?.text === now.text) {
-          moved[key] = Math.max(moved[key], Math.abs(now.at - before.at))
+          opening[key] = Math.max(opening[key], Math.abs(now.at - before.at))
         } else {
           first[key] = now
         }
       }
     }
-    if (since === 0 || performance.now() - since < forMs) {
+    if (since > 0 && (quietSince === 0 || !fontsIn())) {
+      quietSince = performance.now()
+    }
+    opening.over =
+      opening.fontsLateAfter !== null ||
+      (since > 0 && performance.now() - quietSince >= forMs)
+    if (!opening.over) {
       requestAnimationFrame(look)
     }
   }
   requestAnimationFrame(look)
 }
 
+/** Waits until the rows' floor and the translation have come to rest */
+const rested = async (page: Page): Promise<void> => {
+  await page.evaluate(
+    async ({ frames, least, most }) => {
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
+      const places = () =>
+        [
+          '[data-lyric-layer]',
+          '[data-lyric-floor]',
+          '[data-lyric-layer] p[data-bench][data-span]',
+        ]
+          .map((selector) => {
+            const box = document
+              .querySelector(selector)
+              ?.getBoundingClientRect()
+            return `${box?.top} ${box?.bottom}`
+          })
+          .join(',')
+      const start = performance.now()
+      let last = ''
+      let still = 0
+      // oxlint-disable-next-line promise/avoid-new -- settles on a frame
+      await new Promise<void>((resolve) => {
+        const look = () => {
+          const now = places()
+          still = now === last ? still + 1 : 0
+          last = now
+          const passed = performance.now() - start
+          if ((still >= frames && passed >= least) || passed >= most) {
+            resolve()
+          } else {
+            requestAnimationFrame(look)
+          }
+        }
+        requestAnimationFrame(look)
+      })
+    },
+    { frames: REST_FRAMES, least: SETTLE_MS, most: REST_LIMIT_MS }
+  )
+}
+
 /** The player on a line of the song, Karaoke Style on and held still */
-const karaokePage = async (
+const openOnce = async (
   surface: Surface,
   url: string,
   prefs: Record<string, string>
@@ -132,17 +220,46 @@ const karaokePage = async (
       localStorage.setItem(key, value)
     }
   }, prefs)
-  await opened.context.addInitScript(watchOpening, OPEN_MS)
+  await opened.context.addInitScript(watchOpening, {
+    forMs: OPEN_MS,
+    waitedMs: WAITED_MS,
+  })
   try {
     await opened.page.goto(url, { waitUntil: 'commit' })
     await player.ready(opened.page)
     await twoRowsHeld(opened.page)
-    await opened.page.waitForTimeout(OPEN_MS)
+    await opened.page.waitForFunction(() => window.__opening?.over)
   } catch (error) {
     await opened.close()
     throw error
   }
   return opened
+}
+
+/** That page with its fonts in when the lyrics showed. `again` is told of each one opened in vain */
+const karaokePage = async (
+  surface: Surface,
+  url: string,
+  prefs: Record<string, string>,
+  again: (waitedMs: number) => void
+) => {
+  /* oxlint-disable eslint/no-await-in-loop -- one page at a time */
+  for (let n = 0; n < OPENINGS; n += 1) {
+    const opened = await openOnce(surface, url, prefs)
+    const late = await opened.page.evaluate(
+      () => window.__opening?.fontsLateAfter ?? null
+    )
+    if (late === null) {
+      await rested(opened.page)
+      return opened
+    }
+    await opened.close()
+    again(late)
+  }
+  /* oxlint-enable eslint/no-await-in-loop */
+  throw new Error(
+    `the lyrics' fonts came later than the app waits for them on all ${OPENINGS} openings of one visit: nothing to judge`
+  )
 }
 
 const savedPlace = async (page: Page): Promise<Record<string, string | null>> =>
@@ -268,7 +385,7 @@ const press = async (page: Page, label: string) => {
     }
     button.click()
   }, label)
-  await page.waitForTimeout(SETTLE_MS)
+  await rested(page)
 }
 
 /** The rows' and the translation's own drawn lines, in the page; null where the translation is docked */
@@ -296,10 +413,9 @@ const overlapNow = async (page: Page): Promise<string | null> =>
  * over what once they rest, if anything
  */
 const movedOver = async (
-  surface: Surface,
-  url: string
+  visit: (prefs: Record<string, string>) => ReturnType<typeof karaokePage>
 ): Promise<string | null> => {
-  const { page, close } = await karaokePage(surface, url, {
+  const { page, close } = await visit({
     ...KARAOKE,
     lyricsAnchor: '1',
     lyricsTranslationAnchor: '0.3',
@@ -307,7 +423,7 @@ const movedOver = async (
   })
   try {
     await setElsewhere(page, 'lyricsAnchor', '0.4')
-    await page.waitForTimeout(SETTLE_MS)
+    await rested(page)
     return await overlapNow(page)
   } finally {
     await close()
@@ -340,10 +456,22 @@ const placeAudit = async (
     return found.length > 0
   }
   const at = `${url}?t=${PLAYER_LINE_SEC}`
+  let fontsLate = 0
+  const visit = async (
+    kase: string,
+    prefs: Record<string, string>,
+    from = at
+  ) =>
+    await karaokePage(surface, from, prefs, (waitedMs) => {
+      fontsLate += 1
+      notes.push(
+        `${kase}: opened again, a font still to come ${(waitedMs / 1000).toFixed(1)}s after the lyrics were laid out`
+      )
+    })
 
   const screens = async (kase: string, prefs: Record<string, string>) => {
     const seeds = { ...KARAOKE, ...prefs }
-    const { page, close } = await karaokePage(surface, at, seeds)
+    const { page, close } = await visit(kase, seeds)
     try {
       const asked = Object.fromEntries(
         PLACE_KEYS.map((key) => [key, prefs[key] ?? null])
@@ -352,9 +480,9 @@ const placeAudit = async (
       if (wrote(kase, 'opening the song', asked, saved)) {
         values.placeWrites += 1
       }
-      const moved = await page.evaluate(() => window.__openMove)
+      const opening = await page.evaluate(() => window.__opening)
       for (const what of ['rows', 'translation'] as const) {
-        const px = moved?.[what] ?? 0
+        const px = opening?.[what] ?? 0
         if (px > MOVED_PX) {
           values.openMoves += 1
           notes.push(
@@ -371,7 +499,7 @@ const placeAudit = async (
         const saves: boolean[] = []
         for (const way of ['there', 'back'] as const) {
           await change[way](page)
-          await page.waitForTimeout(SETTLE_MS)
+          await rested(page)
           const now = await savedPlace(page)
           saves.push(
             wrote(
@@ -422,10 +550,10 @@ const placeAudit = async (
 
   {
     const prefs = { lyricsTranslationDocked: 'true' }
-    const { page, close } = await karaokePage(
-      surface,
-      `${at}&style=${SHARED_STYLE}`,
-      { ...KARAOKE, ...prefs }
+    const { page, close } = await visit(
+      'shared',
+      { ...KARAOKE, ...prefs },
+      `${at}&style=${SHARED_STYLE}`
     )
     try {
       const asked = Object.fromEntries(
@@ -442,7 +570,7 @@ const placeAudit = async (
     }
   }
 
-  const over = await movedOver(surface, at)
+  const over = await movedOver(async (prefs) => await visit('moved', prefs))
   if (over !== null) {
     values.leftOver = 1
     notes.push(`moved: the rows came to rest over the translation: ${over}`)
@@ -450,11 +578,11 @@ const placeAudit = async (
 
   for (const anchor of ['0.5', null]) {
     /* oxlint-disable eslint/no-await-in-loop -- one page at a time */
-    const { page, close } = await karaokePage(surface, at, {
+    const kase = anchor === null ? 'pressed, never moved' : 'pressed'
+    const { page, close } = await visit(kase, {
       ...KARAOKE,
       ...(anchor === null ? {} : { lyricsAnchor: anchor }),
     })
-    const kase = anchor === null ? 'pressed, never moved' : 'pressed'
     try {
       let before = await savedPlace(page)
       await press(page, 'Lyrics Style')
@@ -477,7 +605,7 @@ const placeAudit = async (
     }
     /* oxlint-enable eslint/no-await-in-loop */
   }
-  return { errors: [], samples: [{ notes, values }] }
+  return { errors: [], samples: [{ notes, values: { ...values, fontsLate } }] }
 }
 
 /** Whether the lyrics' saved place stays the listener's in one view */
