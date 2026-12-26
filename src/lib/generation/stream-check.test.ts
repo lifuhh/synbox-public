@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vite-plus/test'
 
+import { until } from '@/lib/testing/until'
+
 import { checkGeneration, UNREACHABLE } from './stream'
 
 vi.mock(import('@/lib/auth'), () => ({
@@ -55,7 +57,7 @@ test('a check still open when the page comes back is cut and asked again', async
   vi.stubGlobal('fetch', fetchMock)
 
   const answer = checkGeneration('dQw4w9WgXcQ', 'regenerate')
-  await vi.waitFor(() => {
+  await until(() => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   // The app was switched away, then shown again

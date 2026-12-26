@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { expect, test, vi } from 'vite-plus/test'
 
+import { until } from '@/lib/testing/until'
+
 const report = vi.hoisted(() => vi.fn())
 vi.mock('../instrument', () => ({ report }))
 
@@ -9,7 +11,7 @@ test('an error before Sentry is here brings it and is handed over; later ones ar
   await import('./early-errors')
   const early = new Error('before the first render')
   window.dispatchEvent(new ErrorEvent('error', { error: early }))
-  await vi.waitFor(() => {
+  await until(() => {
     expect(report).toHaveBeenCalledWith({ error: early, from: 'window' })
   })
 
