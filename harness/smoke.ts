@@ -1172,22 +1172,30 @@ const headerHolds = (name: string, want: string, got: string | null) => {
   return want.split(';').every((d) => directives.has(d.trim()))
 }
 
+// Keeps a page out of search results: right on a personal page, the end of the site's listing on Home
+const NOINDEX = /<meta\s+name="robots"\s+content="noindex"/u
+
 const securityHeaders = async (
   origin: string,
   picks: Picks
 ): Promise<FlowResult> => {
   const started = Date.now()
-  const paths = [
-    '/',
-    typeof picks.library === 'string' ? null : `/v/${picks.library.id}`,
-  ].filter((p) => p !== null)
+  // Home and its files get netlify.toml's headers; every other page gets them from the page-head Edge Function
+  const song =
+    typeof picks.library === 'string' ? null : `/v/${picks.library.id}`
+  const paths = ['/', '/?x=1', song, '/library'].filter((p) => p !== null)
   const missing: string[] = []
   for (const p of paths) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- two pages, one after the other
+    // oxlint-disable-next-line eslint/no-await-in-loop -- a few pages, one after the other
     const response = await fetch(`${origin}${p}`, {
       redirect: 'manual',
       signal: AbortSignal.timeout(20_000),
     })
+    // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+    const hidden = NOINDEX.test(await response.text())
+    if (hidden !== (p === '/library')) {
+      missing.push(`${p} ${hidden ? 'is' : 'is not'} noindex`)
+    }
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
       const got = response.headers.get(name)
       if (!headerHolds(name, value, got)) {
@@ -1195,11 +1203,11 @@ const securityHeaders = async (
       }
     }
   }
-  const pass = missing.length === 0 && paths.length === 2
-  let evidence = `${Object.keys(SECURITY_HEADERS).length} headers as netlify/security-headers.ts sets them on ${paths.join(' and ')}`
+  const pass = missing.length === 0 && song !== null
+  let evidence = `${Object.keys(SECURITY_HEADERS).length} headers as netlify/security-headers.ts sets them on ${paths.join(', ')}; only /library is noindex`
   if (missing.length > 0) {
     evidence = missing.join('; ')
-  } else if (paths.length < 2) {
+  } else if (song === null) {
     evidence = 'precondition: no library song for /v/<id>'
   }
   return {
@@ -1382,12 +1390,20 @@ export const smoke = async (
       }`,
       pass: unexpected.length === 0,
     }
-    for (const l of [...lines, csp, writes]) {
+    // Local builds were four in five of the page loads Sentry held (2026-12-26): src/instrument.ts goes by the address
+    const reports = log.writes.filter((w) => w.rule === 'sentry').length
+    const reporting = reports > 0
+    const local = new URL(origin).protocol === 'http:'
+    const sentry = {
+      line: `${reporting === local ? 'FAIL' : 'PASS'}  ${'sentry'.padEnd(16)} ${reports} reports, answered here; ${local ? 'a local build sends none' : 'a deployed copy sends some'}`,
+      pass: reporting !== local,
+    }
+    for (const l of [...lines, csp, writes, sentry]) {
       console.log(l.line)
     }
     const webkit = await transport
     console.log(`INFO  ${'webkit-api'.padEnd(16)} ${webkit.line}`)
-    const pass = [...lines, csp, writes].every((l) => l.pass)
+    const pass = [...lines, csp, writes, sentry].every((l) => l.pass)
     const title = `smoke ${pass ? 'PASS' : 'FAIL'} · ${origin} · ${new Date().toISOString().slice(0, 16)}`
     writeFileSync(
       path.join(dir, 'index.html'),
