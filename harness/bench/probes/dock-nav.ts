@@ -13,7 +13,20 @@
 // Then the tabs themselves, Home scrolled, three times You and back:
 // - lostTaps: You, then Home QUICK_TAP_MS later, as a finger does it (raw touches: Playwright's own tap waits until
 //   the page would take one, which hid that a view transition took none), doesn't end on Home.
+//   And You tapped as Home appears on Back from a song, twice: the page change still being drawn took that one too.
+//   And You tapped with the Gallery's title behind the tab bar.
 // - tabFreezeMs: the longest the screen went without a frame after a tap on a tab, the median of the three.
+//
+// Each time Home must come back as it was left (lostPlaces, once per time): its own scroll, the charts' and the song in
+// the middle of the Recommendations row.
+//
+// Last, what the app around the page does once another page has taken its place (wrongPage, once per case). It must
+// answer to the page on screen, never to the one that was left, which an app that keeps a page behind another gets wrong:
+// - You tapped while Home still glides down: the bars are back, and stay.
+// - "/" pressed on You, which has no field: focus goes nowhere off screen.
+// - Home tapped at its top, which refreshes it, then You: Home's spinner goes with Home.
+// - A song opened from Home scrolled past its field, Back, Home scrolled to its top: the field shows.
+// - Words typed in Home's field, then Enter: focus is on the Search page.
 //
 // Rules on widths only, none on how far a frame moves, so a late frame on a loaded machine never fails them. A bar
 // that didn't go small on the way in measured nothing: an error, not a pass.
@@ -29,7 +42,7 @@ import { pageAt } from './layout'
 
 const NOISE_PX = 0.5
 const RECORD_MS = 1200
-const LIMIT_MS = 60_000
+const LIMIT_MS = 90_000
 /** Smaller than this share of its full width counts as small (globals.css › --tab-compact is 0.78) */
 const SMALL = 0.9
 const SCROLL_STEPS = 10
@@ -37,14 +50,20 @@ const SCROLL_STEP_PX = 60
 /** A quick second tap: a page change was still being drawn */
 const QUICK_TAP_MS = 100
 const TAB_RUNS = 3
+const SONG_RUNS = 2
 
 export const DOCK_NAV_FINDINGS = [
   'movesInChange',
   'turnsBack',
   'endsSmall',
   'lostTaps',
+  'lostPlaces',
+  'wrongPage',
 ] as const
-type DockRule = Exclude<(typeof DOCK_NAV_FINDINGS)[number], 'lostTaps'>
+type DockRule = Exclude<
+  (typeof DOCK_NAV_FINDINGS)[number],
+  'lostTaps' | 'lostPlaces' | 'wrongPage'
+>
 
 export interface DockFrame {
   /** Since the recording began, ms */
@@ -205,9 +224,272 @@ const freezeOf = async (page: Page, to: string): Promise<number> => {
   return await longest
 }
 
+/** Where Home stands: its scroll, the charts', and the song in the middle of the Recommendations row. `move` first
+ * takes the two lists off where a new Home starts */
+const homePlaces = async (page: Page, move = false): Promise<string> => {
+  const places = page.evaluate(async (moved) => {
+    const [row, charts] = (
+      [
+        ['[data-bench=carousel-slide]', 'overflowX'],
+        ['[data-bench=charts-row]', 'overflowY'],
+      ] as const
+    ).map(([item, side]) => {
+      let box = document.querySelector(item)?.parentElement ?? null
+      while (
+        box !== null &&
+        !['auto', 'scroll'].includes(getComputedStyle(box)[side])
+      ) {
+        box = box.parentElement
+      }
+      return box
+    })
+    const slides = [...document.querySelectorAll('[data-bench=carousel-slide]')]
+    if (moved) {
+      const step = slides[0].getBoundingClientRect().width
+      row?.scrollBy({ behavior: 'instant', left: step * 3 })
+      charts?.scrollBy({ behavior: 'instant', top: 700 })
+      // The row settles on a song
+      // oxlint-disable-next-line promise/avoid-new -- a pause
+      await new Promise((resolve) => {
+        setTimeout(resolve, 600)
+      })
+    }
+    const view = row?.getBoundingClientRect()
+    const middle = view === undefined ? 0 : view.left + view.width / 2
+    const song = slides.find((slide) => {
+      const box = slide.getBoundingClientRect()
+      return box.left <= middle && box.right >= middle
+    })
+    return {
+      charts: charts?.scrollTop,
+      home: document.querySelector('[data-scroll-top]')?.scrollTop,
+      song: song?.textContent.trim().slice(0, 20),
+    }
+  }, move)
+  return JSON.stringify(await places)
+}
+
+/** What holds focus, when it is nothing on screen; null when it is */
+const lostFocus = async (page: Page): Promise<string | null> =>
+  await page.evaluate(() => {
+    const active = document.activeElement
+    if (active === null || active === document.body) {
+      return 'nothing'
+    }
+    const box = active.getBoundingClientRect()
+    const seen =
+      active.checkVisibility() &&
+      box.right > 0 &&
+      box.left < innerWidth &&
+      box.bottom > 0 &&
+      box.top < innerHeight
+    return seen ? null : `a hidden ${active.tagName.toLowerCase()}`
+  })
+
+/** Home at its top, its bars back at full size */
+const homeTop = async (page: Page) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('touchstart'))
+    document
+      .querySelector('[data-scroll-top]')
+      ?.scrollTo({ behavior: 'instant', top: 0 })
+  })
+  await page.waitForTimeout(500)
+}
+
+/** How much of an element shows, with every box around it: 0 when it is not there */
+const opacityOf = async (page: Page, selector: string): Promise<number> =>
+  await page.evaluate((at) => {
+    let el = document.querySelector(at)
+    let shown = el?.checkVisibility() === true ? 1 : 0
+    while (el !== null) {
+      shown *= Number(getComputedStyle(el).opacity)
+      el = el.parentElement
+    }
+    return shown
+  }, selector)
+
+/** From Home at its top: Home tapped, which refreshes it, and You while the spinner shows. Ends on Home */
+const spinnerLeft = async (page: Page): Promise<boolean> => {
+  await touchTab(page, '/')
+  await page.waitForTimeout(QUICK_TAP_MS)
+  await touchTab(page, '/you')
+  await page.waitForFunction(
+    () =>
+      location.pathname === '/you' &&
+      document.documentElement.dataset.nav === undefined,
+    undefined,
+    { polling: 50 }
+  )
+  await page.waitForTimeout(100)
+  const left = (await opacityOf(page, '.page-refresh-spinner')) > 0
+  await tapTab(page, '/')
+  await arrive(page, '/')
+  return left
+}
+
+/** From Home: how much of its field shows at its top, after a song opened from further down and Back */
+const fieldAfterSong = async (page: Page): Promise<number> => {
+  await page.evaluate(() => {
+    document
+      .querySelector('[data-scroll-top]')
+      ?.scrollTo({ behavior: 'instant', top: 900 })
+  })
+  await page.waitForTimeout(300)
+  await page
+    .locator('[data-bench=charts-row]')
+    .first()
+    .evaluate((row: HTMLElement) => {
+      row.click()
+    })
+  await page.waitForURL('**/v/*')
+  await page.waitForTimeout(1000)
+  await page.evaluate(() => {
+    history.back()
+  })
+  await arrive(page, '/')
+  await homeTop(page)
+  return await opacityOf(page, '[data-page-content] input[data-search-key]')
+}
+
+/** From Home: each case of the app answering to a page that was left */
+const wrongPages = async (page: Page, full: number): Promise<string[]> => {
+  const wrong: string[] = []
+  await homeTop(page)
+  await tapTab(page, '/you')
+  await arrive(page, '/you')
+  await page.keyboard.press('/')
+  await page.waitForTimeout(200)
+  const slash = await lostFocus(page)
+  // You has no field, so focus on nothing is right
+  if (slash !== null && slash !== 'nothing') {
+    wrong.push(`"/" pressed on You: focus on ${slash}`)
+  }
+  await tapTab(page, '/')
+  await arrive(page, '/')
+  // The glide by script, a step a frame for as long as Home takes them: a browser's own could be over before the tap on
+  // a busy machine
+  await page.evaluate(() => {
+    const box = document.querySelector('[data-scroll-top]')
+    let steps = 60
+    const step = () => {
+      box?.scrollBy({ behavior: 'instant', top: 30 })
+      steps -= 1
+      if (steps > 0) {
+        requestAnimationFrame(step)
+      }
+    }
+    requestAnimationFrame(step)
+  })
+  await touchTab(page, '/you')
+  await page.waitForTimeout(1800)
+  const width = await barWidth(page)
+  if (width < full - NOISE_PX) {
+    wrong.push(
+      `You tapped while Home glided: the tab bar stays ${width.toFixed(1)} of ${full.toFixed(1)}px`
+    )
+  }
+  await tapTab(page, '/')
+  await arrive(page, '/')
+  await homeTop(page)
+  if (await spinnerLeft(page)) {
+    wrong.push("You tapped while Home refreshed: Home's spinner stays over it")
+  }
+  const seen = await fieldAfterSong(page)
+  if (seen < 1) {
+    wrong.push(
+      `Home at its top, Back from a song: its field shows at opacity ${seen}`
+    )
+  }
+  const field = page
+    .locator('[data-page-content] input[data-search-key]')
+    .first()
+  await field.tap()
+  await field.pressSequentially('yoasobi')
+  await page.keyboard.press('Enter')
+  await arrive(page, '/search')
+  const search = await lostFocus(page)
+  if (search !== null) {
+    wrong.push(`a search from Home: focus on ${search}`)
+  }
+  return wrong
+}
+
+/** You tapped with the Gallery's title scrolled behind the tab bar: whether the title took it */
+const lostToTitle = async (page: Page): Promise<boolean> => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('touchstart'))
+    const box = document.querySelector('[data-scroll-top]')
+    const title = document.querySelector('#gallery-title')
+    const bar = document.querySelector('[data-tab-nav]')
+    if (box === null || title === null || bar === null) {
+      throw new Error('no Gallery title over a tab bar')
+    }
+    // From the top, where the title isn't stuck under the top bar
+    box.scrollTo({ behavior: 'instant', top: 0 })
+    const [from, to] = [title, bar].map((el) => {
+      const { height, top } = el.getBoundingClientRect()
+      return top + height / 2
+    })
+    box.scrollBy({ behavior: 'instant', top: from - to })
+  })
+  await page.waitForTimeout(500)
+  await touchTab(page, '/you')
+  await page.waitForTimeout(1000)
+  const lost = new URL(page.url()).pathname !== '/you'
+  if (!lost) {
+    await tapTab(page, '/')
+    await arrive(page, '/')
+  }
+  return lost
+}
+
+/** Back from a song, You tapped as Home appears: how many of the taps did nothing */
+const lostAfterSong = async (page: Page): Promise<number> => {
+  let lost = 0
+  // Where You is, asked before: a tap that first looks for it can come after the page change on a busy machine
+  const you = await page.locator(`[data-tab-nav] a[href="/you"]`).boundingBox()
+  if (you === null) {
+    throw new Error('no You tab on Home')
+  }
+  /* oxlint-disable eslint/no-await-in-loop -- one song after the other */
+  for (let i = 0; i < SONG_RUNS; i += 1) {
+    await page
+      .locator('[data-bench=charts-row]')
+      .first()
+      .evaluate((row: HTMLElement) => {
+        row.click()
+      })
+    await page.waitForURL('**/v/*')
+    await page.waitForTimeout(1500)
+    await page.evaluate(() => {
+      history.back()
+    })
+    await page.waitForFunction(
+      () =>
+        location.pathname === '/' &&
+        document.querySelector('[data-bench=carousel]')?.checkVisibility() ===
+          true &&
+        document.querySelector('[data-tab-nav] a[href="/you"]') !== null
+    )
+    await page.touchscreen.tap(you.x + you.width / 2, you.y + you.height / 2)
+    await page.waitForTimeout(1200)
+    if (new URL(page.url()).pathname !== '/you') {
+      lost += 1
+      await tapTab(page, '/you')
+    }
+    await arrive(page, '/you')
+    await tapTab(page, '/')
+    await arrive(page, '/')
+  }
+  /* oxlint-enable eslint/no-await-in-loop */
+  return lost
+}
+
 /** The tabs under a finger: whether a quick second tap counts, and how long each change holds the screen */
 const tabRuns = async (page: Page, full: number) => {
   let lostTaps = 0
+  const lostPlaces: string[] = []
   const freezes: { you: number; home: number }[] = []
   /* oxlint-disable eslint/no-await-in-loop -- one tap after the other */
   for (let i = 0; i < TAB_RUNS; i += 1) {
@@ -221,11 +503,16 @@ const tabRuns = async (page: Page, full: number) => {
       await tapTab(page, '/')
       await arrive(page, '/')
     }
+    const left = await homePlaces(page, true)
     const you = await freezeOf(page, '/you')
     await arrive(page, '/you')
     const home = await freezeOf(page, '/')
     await arrive(page, '/')
     freezes.push({ home, you })
+    const back = await homePlaces(page)
+    if (back !== left) {
+      lostPlaces.push(`left at ${left}, came back at ${back}`)
+    }
   }
   /* oxlint-enable eslint/no-await-in-loop */
   const longest = freezes
@@ -233,6 +520,7 @@ const tabRuns = async (page: Page, full: number) => {
     .toSorted((a, b) => a - b)
   return {
     freezes,
+    lostPlaces,
     lostTaps,
     tabFreezeMs: Math.round(longest[Math.floor(TAB_RUNS / 2)]),
   }
@@ -282,7 +570,14 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
 
     await tapTab(page, '/')
     await arrive(page, '/')
-    const { freezes, lostTaps, tabFreezeMs } = await tabRuns(page, full)
+    const { freezes, lostPlaces, lostTaps, tabFreezeMs } = await tabRuns(
+      page,
+      full
+    )
+    const toTitle = await lostToTitle(page)
+    await homeTop(page)
+    const afterSong = await lostAfterSong(page)
+    const wrong = await wrongPages(page, full)
 
     writeFileSync(
       path.join(artifactDir, 'frames.json'),
@@ -298,13 +593,25 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
         notes.push(`${name}: ${rule}: ${note}`)
       }
     }
+    values.lostTaps = lostTaps + afterSong + Number(toTitle)
+    if (toTitle) {
+      notes.push("lostTaps: You tapped over the Gallery's title did nothing")
+    }
+    if (afterSong > 0) {
+      notes.push(
+        `lostTaps: You tapped as Home appeared, Back from a song, did nothing ${afterSong} of ${SONG_RUNS} times`
+      )
+    }
     if (lostTaps > 0) {
-      values.lostTaps = lostTaps
       notes.push(
         `lostTaps: Home tapped ${QUICK_TAP_MS}ms after You did nothing, ${lostTaps} of ${TAB_RUNS} times`
       )
     }
+    values.lostPlaces = lostPlaces.length
+    values.wrongPage = wrong.length
     notes.push(
+      ...lostPlaces.map((note) => `lostPlaces: ${note}`),
+      ...wrong.map((note) => `wrongPage: ${note}`),
       `freezes: ${freezes.map((f) => `You ${Math.round(f.you)}ms, Home ${Math.round(f.home)}ms`).join('; ')}`
     )
     return { notes, values: { ...values, tabFreezeMs } }

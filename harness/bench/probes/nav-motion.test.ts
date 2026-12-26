@@ -125,6 +125,37 @@ describe('judgeNav', () => {
     expect(dropped.dropped).toBe(1)
   })
 
+  // Frame 3 comes 23ms after frame 2, and the timeline read there is 10ms stale (2026-12-26: 13ms, then 26ms)
+  const STALE = [0, 1, 2].map((i) => i * FRAME_MS)
+  const LATE = 2 * FRAME_MS + 23
+  const staleClock = [
+    ...STALE,
+    LATE,
+    ...everyFrame().map((at) => LATE + 15 + at),
+  ].filter((at) => at < SLIDE_MS + FRAME_MS)
+  const readStale = (frame: Frame, at: number): Frame =>
+    at === LATE ? { ...frame, tl: frame.tl - 10 } : frame
+
+  test('a step is judged by the longer clock where the timeline was read stale, and says so', () => {
+    const j = push(staleClock, readStale)
+    expect(j.counts).toEqual(CLEAN)
+    expect(j.notes.join('\n')).toContain('frame clock: top at frame 8')
+  })
+
+  test('a jump longer than the clocks differ by still teleports on that frame', () => {
+    const j = push(staleClock, (frame, at) => {
+      const read = readStale(frame, at)
+      return at >= LATE && read.page !== null
+        ? {
+            ...read,
+            page: { ...read.page, new: side((read.page.new?.x ?? 0) - 60) },
+          }
+        : read
+    })
+    expect(j.counts.teleports).toBe(1)
+    expect(j.notes.join('\n')).toContain('the page on top jumped')
+  })
+
   test('a page that skips to its end mid-way teleports', () => {
     // On the curve for three frames, then drawn at its end for the rest
     const j = push(everyFrame(), (frame, at) =>
