@@ -50,6 +50,32 @@ const jumpAfter = (gapMs: number) => {
   )
 }
 
+// A box handing over to its copy and back, the third frame's cost given
+const flight = (late: Partial<Frame>) =>
+  judge(
+    [
+      frame(0, [el(1, 0, 600)], [el(2, 420, 595)]),
+      frame(1, [el(3, 0, 600)], [el(4, 420, 595)]),
+      { ...frame(2, [el(3, 0, 600)], [el(4, 420, 595)]), ...late },
+      frame(3, [el(1, 0, 600)], [el(2, 420, 595)]),
+    ],
+    PARTS
+  )
+
+// Seen in a phone on its side: the bar's icon, just above the screen, handing over to its copy in flight
+const handOver = (copyAt: number) =>
+  judge(
+    [
+      frame(0, [el(1, 0, 600)], [{ ...el(2, 420, 595, 0.5), a: 0 }]),
+      frame(
+        1,
+        [el(1, 0, 600)],
+        [{ ...el(2, 420, 595, 0), a: 100 }, el(3, copyAt, copyAt + 175, 0.7)]
+      ),
+    ],
+    PARTS
+  ).counts.teleport
+
 describe('judge', () => {
   test('a pill handed to a copy at the box’s far end is a teleport, and detached', () => {
     // The real box and pill, then a copy of the box in the same place and a copy of the pill at its left end
@@ -82,6 +108,35 @@ describe('judge', () => {
       teleport: 0,
     })
     expect(j.flight).toBe(true)
+  })
+
+  test("a frame late from the page's own work is dropped; one that waited for a processor is not", () => {
+    expect(
+      flight({ cores: { fast: 48, slow: 0 }, work: 60 }).counts.frame
+    ).toBe(1)
+    expect(flight({ cores: { fast: 8, slow: 0 }, work: 220 })).toMatchObject({
+      counts: { frame: 0 },
+      waited: 1,
+    })
+    // On a slow core, where page work takes four times as long and arithmetic one and a half
+    expect(
+      flight({ cores: { fast: 20, slow: 80 }, work: 110 }).counts.frame
+    ).toBe(1)
+    expect(flight({ cores: { fast: 9, slow: 41 }, work: 67 })).toMatchObject({
+      counts: { frame: 0 },
+      unsure: 'frame 2 ran on a slow core: 19 to 42ms of work',
+    })
+    expect(flight({ cores: { fast: 9, slow: 30 }, work: 47 })).toMatchObject({
+      counts: { frame: 0 },
+      unsure: null,
+    })
+    // WebKit says nothing of processor time: the whole frame is the page's
+    expect(flight({ work: 60 }).counts.frame).toBe(1)
+  })
+
+  test('a copy taking over in place from an element just off the screen is a hand-over, elsewhere a teleport', () => {
+    expect(handOver(420)).toBe(0)
+    expect(handOver(390)).toBeGreaterThan(0)
   })
 
   test('a pill whose centre trails the box rising is detached, a little at a time too', () => {

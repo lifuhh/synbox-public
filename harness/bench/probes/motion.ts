@@ -15,11 +15,14 @@
 //   more than its own `drift` on any frame (on each axis it names), from where it first showed against its
 //   anchor, scaled with the container: a pill keeps its centre on its field's centre line and its gap to the field's
 //   end, every frame, never a path of its own.
-// - frame: from the morph's first hand-over to its last, no frame takes the page over DROP_MS of main-thread work
-//   (from the frame's start to its layout): two frames' budget, so it drops at least one whatever else runs. Frames
-//   over FRAME_MS (`slow`) and gaps between frames over FRAME_MS (`late`) are reported, not judged: alone, a desktop
-//   flight's frames take under 15ms, but with three audits at once (as `check` runs them) the page's own work during
-//   the scroll put one frame in nine runs at 26ms; and a headless frame clock is uneven (8% of idle frames on desktop
+// - frame: from the morph's first hand-over to its last, no frame takes the page over DROP_MS of main-thread work:
+//   two frames' budget, so it drops at least one whatever else runs. In Chromium the work is the main thread's own
+//   processor time (engines/thread-clock.ts). A slow core does SLOW_LEAST to SLOW_MOST of a fast one's work in the same
+//   time, by the kind of work: over DROP_MS at the least, the frame is dropped; over it only at the most, nobody can
+//   say, and the pass runs again as for a stall. A frame late by the clock on the wall for less work than that waited
+//   for the machine (`waited`, reported). WebKit has no trace to name its main thread, so its frames are read by the
+//   clock, from the frame's start to its layout. Frames over FRAME_MS by that clock (`slow`) and gaps between frames
+//   over FRAME_MS (`late`) are reported, not judged: a headless frame clock is uneven (8% of idle frames on desktop
 //   Chromium came over 25ms). Frames before and after the morph, the page scrolling, are the page's, not the morph's.
 // - stall: a frame that came over `stallMs` after the one before (STALL_MS, or STALL_FACTOR times the pass's median
 //   frame if that is longer) is the machine stalling, not the page: what moved across it, or across the frame after it
@@ -52,6 +55,8 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 
 import { open } from '../engines/browser'
+import { mainThreadOf, watchThread, workBetween } from '../engines/thread-clock'
+import type { ThreadClock, ThreadSample } from '../engines/thread-clock'
 import type { BenchContext, Sample, Surface } from '../types'
 import { LAYOUT_PAGES } from './layout'
 
@@ -73,6 +78,14 @@ const STALL_MS = 50
 const STALL_FACTOR = 3
 /** Times each speed's passes run again while a stall hid a jump in one of them */
 export const REDOS = 2
+/** What a ms on a slow core is worth of one on a fast core (Apple M3 Pro, 2026-12-26): Home's own frames ran 3.0
+ * million instructions a ms there against 11.5, 0.26; plain arithmetic, which waits for no memory, 0.65 to 0.78 */
+const SLOW_LEAST = 0.25
+const SLOW_MOST = 0.8
+/** The page's own start-up work begins no sooner than this after it began to load, and is over once this long passes
+ * with nothing arriving: the app looks twice, half a second apart, before it starts */
+const START_UP_MS = 4000
+const START_UP_QUIET_MS = 1500
 /** An element this faint, or with no area left on screen, isn't shown */
 const SHOWN_OPACITY = 0.02
 /** Frames in a row with nothing moving: the transition is over */
@@ -136,8 +149,12 @@ export interface Shown {
 export interface Frame {
   /** When the frame was laid out, ready to paint */
   t: number
-  /** The page's main-thread time in this frame, from its start to layout done (the probe's own reads excluded) */
+  /** From the frame's vsync to its layout done: the page's work, and any wait for a processor to do it on */
   work: number
+  /** When the probe had read the frame: what the thread does from here to the next `t` is the page's */
+  read?: number
+  /** The main thread's processor time since the frame before, on fast cores and on slow ones (Chromium only) */
+  cores?: { fast: number; slow: number }
   scroll: number
   parts: Record<string, Shown[]>
 }
@@ -291,6 +308,7 @@ const startRecording = async (
         last = key
         frames.push({
           parts: seen,
+          read: performance.now(),
           scroll: scrollBox?.scrollTop ?? scrollY,
           t: laidOut,
           work: laidOut - frameStart,
@@ -363,6 +381,21 @@ const framesBetween = async (
     },
     [from, to] as const
   )
+
+/** Each frame with the processor time its page took, from when the probe had read the frame before */
+const withCores = (
+  frames: Frame[],
+  samples: ThreadSample[],
+  timeOrigin: number
+): Frame[] =>
+  frames.map((f, i) => {
+    const from = frames[i - 1]?.read
+    const did =
+      from === undefined
+        ? null
+        : workBetween(samples, timeOrigin + from, timeOrigin + f.t)
+    return did === null ? f : { ...f, cores: did }
+  })
 
 /** Waits until nothing has moved for QUIET_FRAMES frames, or SETTLE_MS */
 const settled = async (page: Page): Promise<void> => {
@@ -585,7 +618,11 @@ const judgePops = (p: MorphPart, { n, prev, cur, span }: Step, flag: Flag) => {
     const from = before?.o ?? 0
     const to = after?.o ?? 0
     const appearing = to > from
-    const others = (appearing ? wasShown : nowShown).filter((q) => q.id !== id)
+    // Drawn there, on screen or not: a copy that takes over from an element just past the screen's edge, in its place,
+    // is a hand-over like any other
+    const others = (appearing ? was : now).filter(
+      (q) => q.id !== id && q.o >= SHOWN_OPACITY
+    )
     const at = appearing ? after : before
     if (
       at !== undefined &&
@@ -956,10 +993,69 @@ export interface Judged {
   late: number
   /** Frames in the morph with over FRAME_MS of main-thread work: reported; over DROP_MS they count as dropped */
   slow: number
+  /** Frames in the morph late by over DROP_MS while the page worked for less: it waited for a processor. Reported */
+  waited: number
+  /** A frame that may or may not have dropped, on a slow core, where none surely did; null when there is none */
+  unsure: string | null
   /** The morph's own part was drawn by more than one element: it handed over, so the pass flew */
   flight: boolean
   seen: Set<string>
   notes: string[]
+}
+
+/**
+ * What a frame cost the page: `dropped` when its own work was surely over DROP_MS, `unsure` when that hangs on how slow
+ * the slow core was, `waited` when only the clock on the wall was over it. Without processor times all of it is the
+ * page's
+ */
+const costOf = ({
+  cores,
+  work,
+}: Frame): {
+  verdict: 'dropped' | 'fine' | 'unsure' | 'waited'
+  range: string
+} => {
+  const at = (slow: number) =>
+    cores === undefined ? work : Math.min(work, cores.fast + cores.slow * slow)
+  const least = at(SLOW_LEAST)
+  const most = at(SLOW_MOST)
+  const range =
+    most - least < 1
+      ? `${least.toFixed(1)}ms`
+      : `${least.toFixed(0)} to ${most.toFixed(0)}ms`
+  if (least > DROP_MS) {
+    return { range, verdict: 'dropped' }
+  }
+  if (most > DROP_MS) {
+    return { range, verdict: 'unsure' }
+  }
+  return { range, verdict: work > DROP_MS ? 'waited' : 'fine' }
+}
+
+/** The morph's frames by what each cost the page: the dropped ones flagged, the rest counted */
+const judgeCosts = (morph: Step[], flag: Flag) => {
+  const costs = morph.map((s) => ({ ...costOf(s.cur), s }))
+  for (const { range, s, verdict } of costs) {
+    if (verdict === 'dropped') {
+      flag(
+        'frame',
+        'page',
+        s.n,
+        `${range} of main-thread work in one frame of the morph`
+      )
+    }
+  }
+  const sure = costs.some((c) => c.verdict === 'dropped')
+  const unsure = costs.find((c) => c.verdict === 'unsure')
+  return {
+    late: morph.filter((s) => s.cur.t - s.prev.t > FRAME_MS).length,
+    slow: morph.filter((s) => s.cur.work > FRAME_MS).length,
+    unsure:
+      sure || unsure === undefined
+        ? null
+        : `frame ${unsure.s.n} ran on a slow core: ${unsure.range} of work`,
+    waited: costs.filter((c) => c.verdict === 'waited').length,
+  }
 }
 
 /** One pass's frames, judged against the four rules */
@@ -984,8 +1080,6 @@ export const judge = (frames: Frame[], parts: MorphPart[]): Judged => {
       notes.push(`${rule}: ${part}, frame ${frame}: ${text}`)
     }
   }
-  let late = 0
-  let slow = 0
   const hidden: { frame: number; gapMs: number }[] = []
   let stalledFrames = 0
   const limitMs = stallLimit(frames.map((f) => f.t))
@@ -996,26 +1090,14 @@ export const judge = (frames: Frame[], parts: MorphPart[]): Judged => {
     root === undefined ? null : (primary(f, root.name)?.id ?? null)
   )
   const turns = ids.flatMap((id, n) => (n > 0 && id !== ids[n - 1] ? [n] : []))
-  const [first] = turns
-  const last = turns.at(-1)
+  // None: no frame is in the morph
+  const [first = Infinity] = turns
+  const last = turns.at(-1) ?? -1
+  const costs = judgeCosts(
+    steps(frames).filter(({ n }) => n >= first && n <= last),
+    flag
+  )
   for (const s of steps(frames)) {
-    if (
-      first !== undefined &&
-      last !== undefined &&
-      s.n >= first &&
-      s.n <= last
-    ) {
-      if (s.cur.work > DROP_MS) {
-        flag(
-          'frame',
-          'page',
-          s.n,
-          `${s.cur.work.toFixed(1)}ms of main-thread work in one frame of the morph`
-        )
-      }
-      slow += s.cur.work > FRAME_MS ? 1 : 0
-      late += s.cur.t - s.prev.t > FRAME_MS ? 1 : 0
-    }
     const ownGap = s.cur.t - s.prev.t
     stalledFrames += ownGap > limitMs ? 1 : 0
     // The frame after a stalled one too: what the page did during the stall (a scroll step timed by the clock) is
@@ -1058,12 +1140,11 @@ export const judge = (frames: Frame[], parts: MorphPart[]): Judged => {
   )
   const [longest] = hidden.toSorted((a, b) => b.gapMs - a.gapMs)
   return {
+    ...costs,
     counts,
     flight: rootIds.size > 1,
-    late,
     notes,
     seen,
-    slow,
     stall:
       longest === undefined
         ? null
@@ -1084,10 +1165,16 @@ const RULES: Rule[] = [
 
 /**
  * Every pass at every speed, judged as it ends. A speed's passes all run again, in order (so each starts where it did
- * the first time), while a stall hid a jump in one of them, REDOS times at most. `cuts` is every pass run; `kept` the
- * one judged per pass: its first attempt where no stall hid a jump
+ * the first time), while a stall hid a jump in one of them or a slow core left a frame undecided, REDOS times at most.
+ * `cuts` is every pass run; `kept` the one judged per pass: its first attempt where neither did
  */
-const runPasses = async (page: Page, morph: Morph) => {
+const runPasses = async (
+  page: Page,
+  morph: Morph,
+  clock: ThreadClock | null
+) => {
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+  const measured: Frame[] = []
   const cuts: {
     name: string
     attempt: number
@@ -1096,7 +1183,7 @@ const runPasses = async (page: Page, morph: Morph) => {
     stalled?: string
   }[] = []
   const kept = new Map<string, { attempt: number; j: Judged }>()
-  const stalls = new Map<string, Stall>()
+  const stalls = new Map<string, string>()
   let stalledFrames = 0
   let redos = 0
   for (const speed of morph.speeds) {
@@ -1117,29 +1204,36 @@ const runPasses = async (page: Page, morph: Morph) => {
         await settled(page)
         // oxlint-disable-next-line eslint/no-await-in-loop -- one pass after the other, each settled
         const to = await frameCount(page)
-        // From the frame before the pass starts, so its first step is judged
-        const j = judge(
-          // oxlint-disable-next-line eslint/no-await-in-loop -- judged before the next pass decides on a redo
-          await framesBetween(page, Math.max(from - 1, 0), to),
-          morph.parts
-        )
+        // oxlint-disable-next-line eslint/no-await-in-loop -- judged before the next pass decides on a redo
+        const [samples, drawn] = await Promise.all([
+          clock?.read() ?? [],
+          // From the frame before the pass starts, so its first step is judged
+          framesBetween(page, Math.max(from - 1, 0), to),
+        ])
+        const start = Math.max(from - 1, 0)
+        const frames = withCores(drawn, samples, timeOrigin)
+        for (const [k, f] of frames.entries()) {
+          measured[start + k] = f
+        }
+        const j = judge(frames, morph.parts)
         stalledFrames += j.stalledFrames
+        const again = j.stall === null ? j.unsure : stallText(j.stall)
         cuts.push({
           attempt,
           from,
           name,
           to,
-          ...(j.stall === null ? {} : { stalled: stallText(j.stall) }),
+          ...(again === null ? {} : { stalled: again }),
         })
-        if (j.stall !== null) {
-          stalls.set(name, j.stall)
+        if (again !== null) {
+          stalls.set(name, again)
         } else if (!kept.has(name)) {
           kept.set(name, { attempt, j })
         }
       }
     }
   }
-  return { cuts, kept, redos, stalledFrames, stalls }
+  return { cuts, kept, measured, redos, stalledFrames, stalls }
 }
 
 const runMotion = async (
@@ -1149,17 +1243,22 @@ const runMotion = async (
   artifactDir: string,
   minFlights: number
 ): Promise<Sample> => {
-  const { page, close } = await open(surface)
+  const { context, page, close } = await open(surface)
+  let clock: ThreadClock | null = null
   try {
     await page.goto(`${origin}${morph.path}`, { waitUntil: 'commit' })
     await morph.ready(page)
     await page.waitForTimeout(500)
+    const thread =
+      surface.engine === 'chromium'
+        ? await mainThreadOf(page, await context.newCDPSession(page))
+        : null
+    clock = thread === null ? null : watchThread(thread)
     await startRecording(page, morph.parts, morph.scroller)
-    const { cuts, kept, redos, stalledFrames, stalls } = await runPasses(
-      page,
-      morph
-    )
-    const frames = await recorded(page)
+    const { cuts, kept, measured, redos, stalledFrames, stalls } =
+      await runPasses(page, morph, clock)
+    const all = await recorded(page)
+    const frames = all.map((f, k) => measured[k] ?? f)
     // Every frame behind the verdict, for a look at what moved where
     mkdirSync(artifactDir, { recursive: true })
     writeFileSync(
@@ -1171,7 +1270,7 @@ const runMotion = async (
       const [first] = unjudged
       const stall = first === undefined ? undefined : stalls.get(first.name)
       throw new Error(
-        `machine stalled: ${first?.name ?? 'a pass'} stalled on all ${REDOS + 1} attempts (last: ${stall === undefined ? 'unknown' : stallText(stall)})`
+        `machine stalled: ${first?.name ?? 'a pass'} stalled on all ${REDOS + 1} attempts (last: ${stall ?? 'unknown'})`
       )
     }
     // Where it came to rest; WebKit sometimes never finishes a screenshot, and the verdict doesn't need it
@@ -1194,6 +1293,7 @@ const runMotion = async (
     let flights = 0
     let late = 0
     let slow = 0
+    let waited = 0
     for (const cut of cuts) {
       if (cut.stalled !== undefined) {
         notes.push(
@@ -1214,8 +1314,9 @@ const runMotion = async (
       flights += j.flight ? 1 : 0
       late += j.late
       slow += j.slow
+      waited += j.waited
       notes.push(
-        `${cut.name}${cut.attempt > 0 ? `, attempt ${cut.attempt + 1}` : ''}: ${cut.to - cut.from} frames, ${j.flight ? 'flew' : 'no flight'}; teleport ${j.counts.teleport}, scale ${j.counts.scale}, detached ${j.counts.detached}, overshoot ${j.counts.overshoot}, slant ${j.counts.slant}, settle ${j.counts.settle}, over ${FRAME_MS}ms of work ${j.slow} (over ${DROP_MS}ms ${j.counts.frame}), late ${j.late}`,
+        `${cut.name}${cut.attempt > 0 ? `, attempt ${cut.attempt + 1}` : ''}: ${cut.to - cut.from} frames, ${j.flight ? 'flew' : 'no flight'}; teleport ${j.counts.teleport}, scale ${j.counts.scale}, detached ${j.counts.detached}, overshoot ${j.counts.overshoot}, slant ${j.counts.slant}, settle ${j.counts.settle}, over ${FRAME_MS}ms of work ${j.slow} (over ${DROP_MS}ms ${j.counts.frame}, waiting for a processor ${j.waited}), late ${j.late}`,
         ...j.notes.map((line) => `  ${line}`)
       )
     }
@@ -1240,9 +1341,11 @@ const runMotion = async (
         stalledFrames,
         teleports: counts.teleport,
         unseenParts: unseen.length,
+        waitedFrames: waited,
       },
     }
   } finally {
+    clock?.stop()
     await close()
   }
 }
@@ -1288,6 +1391,35 @@ const HOME = LAYOUT_PAGES.find((p) => p.name === 'home')
 const HOME_SCROLLER = 'section[data-scroll-top]'
 const HERO_FIELD = '[data-focus-field]:has(> [data-bench=hero-input])'
 const BAR_SLOT = '[data-topbar] [data-dock-slot]'
+
+/**
+ * Waits until the page's start-up is over. The app holds its background downloads (the lists' title fonts, other pages'
+ * code) until the first screen is in, 4.5 s after the page began to load at the earliest (src/lib/first-screen.ts), and
+ * the fonts lay the whole page out again: a flight that met them had three hand-overs' work in one frame. Over: nothing
+ * new arrived, and no font loading, for START_UP_QUIET_MS, counted from START_UP_MS on
+ */
+const startUpOver = async (page: Page): Promise<void> => {
+  await page.evaluate(
+    async ({ from, quiet }) => {
+      // The list holds 250 by default, fewer than Home loads
+      performance.setResourceTimingBufferSize(5000)
+      let arrived = 0
+      let since = from
+      while (performance.now() - since < quiet) {
+        const now = performance.getEntriesByType('resource').length
+        if (now !== arrived || document.fonts.status === 'loading') {
+          arrived = now
+          since = Math.max(performance.now(), from)
+        }
+        // oxlint-disable-next-line no-await-in-loop, promise/avoid-new -- one look at a time
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100)
+        })
+      }
+    },
+    { from: START_UP_MS, quiet: START_UP_QUIET_MS }
+  )
+}
 
 /**
  * Home's search field flying into the top bar's search as it scrolls under the bar, and home again when it scrolls
@@ -1349,6 +1481,7 @@ export const HERO_FLIGHT: Morph = {
       throw new Error('no home page in LAYOUT_PAGES')
     }
     await HOME.ready(page)
+    await startUpOver(page)
   },
   scroller: HOME_SCROLLER,
   speeds: [
