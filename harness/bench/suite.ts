@@ -37,12 +37,14 @@ import { MINI_BAR_FINDINGS, miniBarAudit } from './probes/mini-bar'
 import { HERO_FLIGHT, motionAudit } from './probes/motion'
 import type { Morph } from './probes/motion'
 import { NAV_MOTION_FINDINGS, navMotionAudit } from './probes/nav-motion'
+import { OPEN_SONG_FINDINGS, openSongAudit } from './probes/open-song'
 import { playerSession } from './probes/player'
 import {
   PRESS_RELEASE_FINDINGS,
   pressReleaseAudit,
 } from './probes/press-release'
 import { ROW_SWAP_FINDINGS, rowSwapAudit } from './probes/row-swap'
+import { ROW_TAP_FINDINGS, rowTapAudit } from './probes/row-tap'
 import { buildSize } from './probes/size'
 import {
   THEATER_MOTION_FINDINGS,
@@ -456,6 +458,34 @@ const accountState = (v: View): Benchmark => ({
   title: `A signed-in device (${v.label}): its sign-in check fails (pages drawn signed out), or its session expired (songs lost, unsent changes lost or sent to another account)`,
 })
 
+/** Home's Recommendations row pressed while it moves (probes/row-tap.ts) */
+const rowTap = (v: View): Benchmark => ({
+  id: `row-tap-${v.name}`,
+  metrics: ROW_TAP_FINDINGS.map((key) => count(key)),
+  run: rowTapAudit(v.surface),
+  runs: 1,
+  scope: probe('row-tap', ['/']),
+  surface: v.surface,
+  title: `Home’s Recommendations row pressed while it moves (${v.label}): a tap while it steps on that opens no song, a tap that catches a flick and opens one, a drag begun mid-step that doesn’t follow the hand, a rest off the middle`,
+})
+
+/** A song opened in the installed app: when the rows under it come (probes/open-song.ts) */
+const OPEN_SONG: Benchmark = {
+  id: 'open-song-pwa-portrait',
+  metrics: [
+    ...OPEN_SONG_FINDINGS.map((key) => count(key)),
+    { ...ms('firstFrameMs', false), exact: true },
+    { ...ms('longestHoldMs', false), exact: true },
+    { ...ms('launchPaintMs', false), exact: true },
+  ],
+  run: openSongAudit,
+  runs: 1,
+  scope: probe('open-song', ['/', PLAYER]),
+  surface: PWA_PORTRAIT.surface,
+  title:
+    'A song opened from a card and from the mini bar (installed app): the rows under it built while the opening still draws, missing, or gone for a frame after a turn of the phone or the end of Full Screen, and the bar’s grow played again there',
+}
+
 /** A page's audits in its views: at rest, then each state it opens in that view */
 const layouts = (page: LayoutPage, views: View[]): Benchmark[] =>
   views.flatMap((v) => [
@@ -569,6 +599,8 @@ export const SUITE: Benchmark[] = [
   ),
   ...ALL_VIEWS.map(pressRelease),
   ...[WEB, PWA_PORTRAIT].map(accountState),
+  ...[WEB, PWA_PORTRAIT].map(rowTap),
+  OPEN_SONG,
   // Home's search flies into the top bar in a browser: on desktop every pass, both ways at both speeds; in iPhone
   // Safari (both ways up) at least the flights home, since a bar that has slid away by the time the field leaves
   // takes it in unseen. The installed app's top bar has no search on Home (measured: no flight in pwa-portrait or
