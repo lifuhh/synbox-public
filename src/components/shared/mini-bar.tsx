@@ -32,6 +32,7 @@ import { addToHistoryAtom } from '@/lib/library/store'
 import type { ListSong } from '@/lib/listening/model'
 import { leftSong } from '@/lib/listening/model'
 import { useNextSong } from '@/lib/listening/next-song'
+import { keptProgress } from '@/lib/listening/song-hold'
 import {
   playedAtom,
   resumeSongAtom,
@@ -248,7 +249,8 @@ const MiniPlayer = ({
   useEffect(() => {
     const draw = (time: number) => {
       const duration = getDuration()
-      const progress = mine && duration > 0 ? time / duration : 0
+      const progress =
+        mine && duration > 0 ? time / duration : keptProgress(song.videoId)
       line.current?.style.setProperty(
         'scale',
         `${phase === 'ended' ? 1 : progress} 1`
@@ -256,7 +258,7 @@ const MiniPlayer = ({
     }
     draw(getTime())
     return phase === 'playing' ? subscribeFrame(draw) : undefined
-  }, [mine, phase])
+  }, [mine, phase, song.videoId])
 
   const toggle = () => {
     if (!mine) {

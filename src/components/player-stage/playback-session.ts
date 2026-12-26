@@ -1,3 +1,8 @@
+import {
+  forgetPlace,
+  holdUpdateForSong,
+  keptStart,
+} from '@/lib/listening/song-hold'
 import type { YTPlayer, YTStateCode } from '@/lib/youtube/iframe-api'
 import { YTState } from '@/lib/youtube/iframe-api'
 
@@ -200,6 +205,12 @@ const read = () => {
   )
   return reading
 }
+
+holdUpdateForSong(() => ({
+  ...read(),
+  going: state.going,
+  videoId: state.videoId,
+}))
 
 const wantedVolume = (): PlayerVolume => ({
   level: volume.level,
@@ -483,10 +494,12 @@ export const togglePlay = () => {
   }
 }
 
-// Shows `videoId`, ready to play from `start`. The song already here goes on as it is, where it is (back from the mini
-// bar), unless it never got going, or a link asks for another time of one not played yet
-export const openSong = (videoId: string, start = 0) => {
+// Shows `videoId`, ready to play from `from`, or from where an app update left it (song-hold.ts). The song already here
+// goes on as it is, where it is (back from the mini bar), unless it never got going, or a link asks for another time of
+// one not played yet
+export const openSong = (videoId: string, from = 0) => {
   const { phase } = state
+  const start = from || keptStart(videoId)
   if (
     state.videoId === videoId &&
     !isOneOf(phase, 'error', 'stalled') &&
@@ -662,6 +675,7 @@ const handleState = (reported: YTStateCode) => {
   }
   if (reported === YTState.Playing) {
     stoppedByGuard = false
+    forgetPlace()
     verifyVolume()
     dropCaptions()
     clearTimeout(settleTimer)

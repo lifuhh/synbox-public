@@ -10,6 +10,7 @@ import { useSyncExternalStore } from 'react'
 
 import { hasAccount } from '@/lib/auth'
 import { fetchLyricsDates } from '@/lib/lyrics-api'
+import { holdUpdate } from '@/lib/update-hold'
 import { getVideoFacts } from '@/lib/youtube/api'
 import { playsOutsideYouTube } from '@/lib/youtube/embed-check'
 
@@ -448,7 +449,7 @@ const run = async (job: Job, signal: AbortSignal) => {
   }
 }
 
-export const anyActive = ({ jobs }: GenerationState) => jobs.some(isActive)
+const anyActive = ({ jobs }: GenerationState) => jobs.some(isActive)
 
 // Opens a stream for a job that has none, in the leading tab only; `then` runs when it ends here
 const launch = (job: Job, then: () => void) => {
@@ -979,6 +980,9 @@ const subscribe = (listener: () => void) => {
 }
 
 export const getGenerationState = () => state
+
+// A load would cut a running song's progress off
+holdUpdate({ holds: () => anyActive(state) })
 
 // A song this browser just finished. Its lyrics row exists even while a lookup still answers "not found": an older
 // auth Worker kept a miss at the edge for two minutes (worker/src/lyrics.ts › cached), longer than a short song takes

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { registerSW } from 'virtual:pwa-register'
 
 import { firstScreenIn } from '@/lib/first-screen'
-import { anyActive, getGenerationState } from '@/lib/generation/store'
+import { holdUpdate, leavePage, updateHeld } from '@/lib/update-hold'
 
 import { trackLater } from './usage-later'
 
@@ -171,6 +171,7 @@ window.addEventListener('vite:preloadError', (event) => {
   void (async () => {
     if (await buildGone()) {
       sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+      leavePage()
       window.location.reload()
     }
   })()
@@ -185,26 +186,35 @@ if ('caches' in window) {
 // change, which then loads the new page from the server as one ordinary page load. Never by reloading a page
 // that is already showing on its own: that redraws it in front of the viewer and can cut off what they just did
 // (a play press, a click). A tab that stays on one page keeps its version until it changes page, is reopened, or
-// the viewer taps Home or the top bar at the top (applyWaitingUpdate, reloadPage)
+// the viewer taps Home or the top bar at the top (applyWaitingUpdate, reloadPage). None of these cuts off a song or
+// a generation (update-hold.ts): with music always on, the version goes in at the first page change after a pause,
+// or when the app is next opened
 const UPDATE_CHECK_MS = 60 * 60 * 1000
 // The new version normally activates in well under a second; past this the page loads anyway
 const ACTIVATE_TIMEOUT_MS = 3000
 
 let updateReady = false
-let swapping = false
-
-// A load would cut a running generation's progress off
-const isGenerating = () => anyActive(getGenerationState())
+// The page to load once the new version is active, while it is being activated; the last one asked for wins
+let leavingTo: string | null = null
 
 // Activates the waiting version, then loads `href` on it. The plugin reloads on a controller change instead,
 // which never comes for a page the old worker did not control (a hard reload while another tab is open)
 const loadOnNewVersion = async (href: string) => {
-  swapping = true
+  const under = leavingTo !== null
+  leavingTo = href
+  if (under) {
+    return
+  }
   let loaded = false
   const load = () => {
     if (!loaded) {
       loaded = true
-      window.location.assign(href)
+      const to = leavingTo ?? href
+      // This page stays up until the load lands, and for good if it never does. The next page change is asked about
+      // afresh: it loads its own address instead, or opens in the app if something here can't be cut off by now
+      leavingTo = null
+      leavePage()
+      window.location.assign(to)
     }
   }
   setTimeout(load, ACTIVATE_TIMEOUT_MS)
@@ -228,64 +238,44 @@ const loadOnNewVersion = async (href: string) => {
 // Someone moving around the lyrics pages is reading, maybe with no connection: a reload there would cut into
 // that. The new version waits until they leave them, and until the phone is online
 const LYRICS_PATH = /^\/(?:lyrics|library)(?:\/|$)/u
-const readingLyrics = (target: URL) =>
-  LYRICS_PATH.test(window.location.pathname) ||
-  LYRICS_PATH.test(target.pathname)
+holdUpdate({
+  holds: (to) =>
+    to !== null &&
+    (LYRICS_PATH.test(window.location.pathname) ||
+      LYRICS_PATH.test(to.pathname)),
+})
 
-// React Router moves between pages with history.pushState. With a version waiting, that page change becomes a
-// full load of the same address on the new version instead. Replacements (tidying the current address) and
-// the back button stay in-app
-const pushState = window.history.pushState.bind(window.history)
-window.history.pushState = (
-  data: unknown,
-  unused: string,
-  url?: string | URL | null
-) => {
+// Asked by the router before it opens another page (app-router.tsx). With a version waiting and nothing a load
+// would cut off (update-hold.ts), that page change becomes a full load of the same address on the new version
+// instead: true, and the router stays where it is. Replacements (tidying the current address) and the back button
+// stay in-app
+export const openOnNewVersion = (href: string) => {
+  const to = new URL(href, window.location.href)
   if (
-    updateReady &&
-    !swapping &&
-    !isGenerating() &&
-    url !== undefined &&
-    url !== null
+    leavingTo === null &&
+    (!updateReady || !navigator.onLine || updateHeld(to))
   ) {
-    const target = new URL(url, window.location.href)
-    if (
-      target.origin === window.location.origin &&
-      navigator.onLine &&
-      !readingLyrics(target)
-    ) {
-      void loadOnNewVersion(target.href)
-      return
-    }
+    return false
   }
-  pushState(data, unused, url)
+  void loadOnNewVersion(to.href)
+  return true
 }
 
 // A reload of a page on screen, asked for by the viewer (Home tapped at the top or twice). Loads the same
 // address on the waiting version, under the same guards as a page change. False when nothing is waiting
-export const applyWaitingUpdate = () => {
-  if (
-    !updateReady ||
-    swapping ||
-    isGenerating() ||
-    !navigator.onLine ||
-    readingLyrics(new URL(window.location.href))
-  ) {
-    return false
-  }
-  void loadOnNewVersion(window.location.href)
-  return true
-}
+export const applyWaitingUpdate = () =>
+  leavingTo === null && openOnNewVersion(window.location.href)
 
 // The top bar tapped at the top of a page: a fresh page, on the waiting version when there is one. Never while
-// a song generates or offline, which a reload would cut off or strand. False when nothing loads
+// a song plays or generates, or offline, which a reload would cut off or strand. False when nothing loads
 export const reloadPage = () => {
   if (applyWaitingUpdate()) {
     return true
   }
-  if (swapping || isGenerating() || !navigator.onLine) {
+  if (leavingTo !== null || updateHeld(null) || !navigator.onLine) {
     return false
   }
+  leavePage()
   window.location.reload()
   return true
 }
