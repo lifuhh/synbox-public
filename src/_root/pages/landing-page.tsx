@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { use, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import HeroGenerateLyricsSection from '@/components/generate-lyrics/hero-generate-lyrics-section'
@@ -7,6 +7,7 @@ import LandingPageCharts from '@/components/landing-page/popular-songs-table'
 import SongGallery from '@/components/landing-page/song-gallery'
 import SongHighlightCarousel from '@/components/landing-page/song-highlight-carousel'
 import { BoxScrollbar } from '@/components/shared/doc-scroll'
+import { PageShown } from '@/lib/page-shown'
 
 const FOOT_LINK =
   'inline-flex min-h-6 items-center py-1 transition-colors hover:text-foreground'
@@ -35,7 +36,12 @@ let pageShown = false
 
 const LandingPage = () => {
   const [box, setBox] = useState<HTMLElement | null>(null)
-  const rise = useMemo(() => !pageShown, [])
+  const shown = use(PageShown)
+  const [rise, setRise] = useState(() => !pageShown)
+  // Kept behind another page (kept-home.tsx) it has risen: its animations would start over as it shows again
+  if (rise && !shown) {
+    setRise(false)
+  }
   useEffect(() => {
     pageShown = true
   }, [])
@@ -47,7 +53,7 @@ const LandingPage = () => {
       data-refresh-page
       data-rise={rise || undefined}
       className='flex flex-1 flex-col overflow-x-hidden overflow-y-scroll page-x-md'>
-      <title>Synbox</title>
+      {shown && <title>Synbox</title>}
       <HeroGenerateLyricsSection />
       <section className='mx-auto flex w-full flex-col gap-8 lg:flex-row lg:gap-6'>
         <SongHighlightCarousel />

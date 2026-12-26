@@ -9,6 +9,7 @@ const kind = (
 ) =>
   navKind({
     from,
+    installed: false,
     osAnimated: false,
     reducedMotion: false,
     replace: false,
@@ -40,6 +41,15 @@ describe('navKind', () => {
   test('tab to tab, and pages at one depth, cross-fade', () => {
     expect(kind('/', '/search')).toBe('fade')
     expect(kind('/privacy', '/terms')).toBe('fade')
+  })
+
+  test('the installed app swaps tabs, and the player with any page, live', () => {
+    const installed = { installed: true }
+    expect(kind('/', '/search', installed)).toBe('swap')
+    expect(kind('/v/abc', '/', installed)).toBe('swap')
+    expect(kind('/playlists/p1', '/v/abc', installed)).toBe('swap')
+    expect(kind('/v/abc', '/v/def', installed)).toBe('none')
+    expect(kind('/library', '/playlists', installed)).toBe('push')
   })
 
   test('the player never slides: its video is not part of the page', () => {

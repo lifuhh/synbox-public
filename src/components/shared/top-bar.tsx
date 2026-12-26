@@ -9,6 +9,7 @@ import { seenAccount } from '@/lib/account-state'
 import { useAccount } from '@/lib/auth'
 import { navSettled } from '@/lib/nav/app-router'
 import { isRestoringScroll } from '@/lib/nav/scroll-memory'
+import { pageBox } from '@/lib/page-scroller'
 import { onEmptyBar, topTap } from '@/lib/top-tap'
 import { cn } from '@/utils/cn'
 
@@ -112,28 +113,20 @@ const modeOn = (bar: Bar | null, pathname: string): Bar['mode'] | 'top' =>
     ? bar.mode
     : 'top'
 
-const TopBar = () => {
-  // The versions page under /v/:id is an ordinary page with an opaque bar, and so is the watch page around a
-  // player that is not the whole screen
-  const onPlayer = useMatch('/v/:videoId') !== null
-  const surface = useAtomValue(playerSurfaceAtom)
-  const isVideoPlayer = onPlayer && surface !== 'watch'
-  // On the player the buttons show and hide with the rest of its floating UI
-  const chromeOpen = useAtomValue(playerChromeOpenAtom)
-  const iconsShown = !isVideoPlayer || chromeOpen
-  const armed = useArmed(iconsShown)
-  // Until the sign-in check answers, what this browser had last time decides, so the buttons don't blink. An expired
-  // session keeps its library on the device, and the way to it
-  const hasLibrary = seenAccount(useAccount()).state !== 'guest'
-
-  // At the top of a page the bar is clear over the page glow, so the two read as one surface. Scrolling down
-  // slides it away; scrolling up brings it back over the top scrim (root-layout.tsx), which paints the page's own
-  // backdrop behind it. Pages scroll in their own boxes, so the outermost vertical scroller counts, and the box and
-  // path it happened on are kept so a new page, or the same page remounted, starts clear
-  const { pathname } = useLocation()
-  const header = useRef<HTMLElement>(null)
-  const search = useBarSearch(isVideoPlayer, header)
+// Where the bar is on the page at `pathname`, following its scroll
+const useBarMode = (pathname: string): Bar['mode'] | 'top' => {
   const [bar, setBar] = useState<Bar | null>(null)
+  // A page that arrives already scrolled (Home, kept under the other tabs: kept-home.tsx) shows the bar from the start;
+  // how the bar was when it was left is forgotten
+  useLayoutEffect(() => {
+    const box = pageBox()
+    // oxlint-disable-next-line react/set-state-in-effect -- the page's scroll place is only known once it is laid out
+    setBar(
+      box !== null && box.scrollTop > TOP_SLACK_PX
+        ? { box, mode: 'shown', path: pathname }
+        : null
+    )
+  }, [pathname])
   useEffect(() => {
     const runs = new WeakMap<HTMLElement, Run>()
     const onScroll = (event: Event) => {
@@ -171,7 +164,31 @@ const TopBar = () => {
   // stay in reach without scrolling back up. Fingers keep the hide-on-scroll a phone needs the room for
   const pointerFine = useMediaQuery('(pointer: fine)')
   const scrolledMode = modeOn(bar, pathname)
-  const mode = pointerFine && scrolledMode === 'hidden' ? 'shown' : scrolledMode
+  return pointerFine && scrolledMode === 'hidden' ? 'shown' : scrolledMode
+}
+
+const TopBar = () => {
+  // The versions page under /v/:id is an ordinary page with an opaque bar, and so is the watch page around a
+  // player that is not the whole screen
+  const onPlayer = useMatch('/v/:videoId') !== null
+  const surface = useAtomValue(playerSurfaceAtom)
+  const isVideoPlayer = onPlayer && surface !== 'watch'
+  // On the player the buttons show and hide with the rest of its floating UI
+  const chromeOpen = useAtomValue(playerChromeOpenAtom)
+  const iconsShown = !isVideoPlayer || chromeOpen
+  const armed = useArmed(iconsShown)
+  // Until the sign-in check answers, what this browser had last time decides, so the buttons don't blink. An expired
+  // session keeps its library on the device, and the way to it
+  const hasLibrary = seenAccount(useAccount()).state !== 'guest'
+
+  // At the top of a page the bar is clear over the page glow, so the two read as one surface. Scrolling down
+  // slides it away; scrolling up brings it back over the top scrim (root-layout.tsx), which paints the page's own
+  // backdrop behind it. Pages scroll in their own boxes, so the outermost vertical scroller counts, and the box and
+  // path it happened on are kept so a new page, or the same page remounted, starts clear
+  const { pathname } = useLocation()
+  const header = useRef<HTMLElement>(null)
+  const search = useBarSearch(isVideoPlayer, header)
+  const mode = useBarMode(pathname)
   // The state goes on <html> (data-topbar-state), where the bar's slide, a stuck row's slide and the top scrim all
   // read it, so the three start in the same frame. Set before paint, in the same frame as the bar's render, except
   // that bars hidden on the page being left come back once the page change is over: they hold still through it, then

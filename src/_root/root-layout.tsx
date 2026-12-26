@@ -1,13 +1,15 @@
-import React from 'react'
+import type { ReactNode } from 'react'
 import { Outlet } from 'react-router'
 
 import AccountDialogs from '@/components/account/account-dialogs'
 import GenerationHost from '@/components/generation/generation-host'
+import { KeptHome } from '@/components/shared/kept-home'
 import RouteArrival, { focusPage } from '@/components/shared/route-arrival'
 import TabBar from '@/components/shared/tab-bar'
 import TopBar from '@/components/shared/top-bar'
 
-const RootLayout: React.FC = () => (
+// `keptHome`: the installed app's Home, which stays under the other pages (kept-home.tsx)
+const RootLayout = ({ keptHome }: { keptHome?: ReactNode }) => (
   <div className='relative min-h-(--app-h) w-full'>
     <div
       aria-hidden='true'
@@ -42,7 +44,14 @@ const RootLayout: React.FC = () => (
         tabIndex={-1}
         className='flex h-full flex-1 doc-scroll:h-auto'>
         <Outlet />
+        {keptHome !== undefined && <KeptHome>{keptHome}</KeptHome>}
       </section>
+      {/* Fades off the page as it opens in the installed app (app-router.tsx › swapTo): over all of it, under the bars */}
+      <div
+        aria-hidden='true'
+        data-page-veil
+        className='pointer-events-none absolute inset-0 z-40 bg-background page-glow opacity-0'
+      />
       <TabBar />
       <div data-generation-host>
         <GenerationHost />

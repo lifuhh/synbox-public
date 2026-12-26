@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 
 import { homeSearchFieldAtom } from '@/context/atoms'
+import { isInstalledPhone } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
 import { cn } from '@/utils/cn'
 
@@ -329,10 +330,6 @@ const dock = (
     ) ?? null
 
   const wants = () => {
-    // The installed app's tab bar carries search, and the top bar keeps no search button
-    if (document.documentElement.dataset.tabbar !== undefined) {
-      return false
-    }
     const { top, bottom } = field.getBoundingClientRect()
     if (!docked) {
       // Under a bar that has slid away (globals.css hides its row on this rule) the ghost would fly unseen, so the
@@ -570,10 +567,12 @@ export const useBarSearch = (
   const { pathname } = useLocation()
   const ghost = useRef<HTMLDivElement>(null)
   const home = pathname === '/' && !isVideoPlayer
-  const stage = useSearchDock(home, header, ghost)
+  // The installed app's tab bar carries search: its top bar has no button for the field to fly to
+  const docks = home && !isInstalledPhone()
+  const stage = useSearchDock(docks, header, ghost)
   const waiting = home && stage !== 'bar'
   return {
-    ghost: home ? (
+    ghost: docks ? (
       <div ref={ghost} aria-hidden inert className='search-ghost' />
     ) : null,
     shown:

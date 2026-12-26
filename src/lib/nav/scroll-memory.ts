@@ -1,15 +1,13 @@
+import { pageScroller } from '@/lib/page-scroller'
+
 // Where each page was scrolled to when it was left, so Back (and, in the installed app, a tab) returns to the same
 // place instead of the top. A page scrolls its own box (data-scroll-top) or, on the wide watch page, the document;
 // the box is unmounted with its page, so the place is kept here, per history entry and per tab
 const MAX_PLACES = 200
 const places = new Map<string, number>()
 
-const scroller = () =>
-  document.querySelector<HTMLElement>('[data-scroll-top]') ??
-  document.scrollingElement
-
 export const rememberScroll = (...keys: string[]) => {
-  const top = scroller()?.scrollTop ?? 0
+  const top = pageScroller()?.scrollTop ?? 0
   for (const key of keys) {
     places.delete(key)
     places.set(key, top)
@@ -60,7 +58,7 @@ export const restoreScroll = (key: string) => {
     }
     // Held for the whole window, not only until first reached: a page swaps its placeholder box for the loaded
     // one, which starts at the top again
-    const box = scroller()
+    const box = pageScroller()
     if (box !== null && Math.abs(box.scrollTop - top) > 1) {
       box.scrollTo({ behavior: 'instant', top })
     }

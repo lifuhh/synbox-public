@@ -37,7 +37,9 @@ const RouteArrival = () => {
         return
       }
       const page = pageBox()
-      const active = document.activeElement
+      // A field on Home, kept behind the page that arrived (kept-home.tsx), holds focus a moment longer: it is gone
+      const focused = document.activeElement
+      const active = focused?.checkVisibility() === true ? focused : null
       if (PLAYER.test(pathname)) {
         if (active === page) {
           page?.blur()

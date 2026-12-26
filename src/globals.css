@@ -567,8 +567,8 @@
 @utility sticky-under-topbar {
   position: sticky;
   top: var(--topbar-shown-h);
-  /* Over the top scrim (z-40); under the bar (z-50) */
-  z-index: 45;
+  /* Over the top scrim and under the tab bar, both z-40: the page comes between them. Under the bar (z-50) */
+  z-index: 40;
   /* The same curve as the bar's slide (Tailwind's ease-out), or the two drift apart mid-way */
   transition: top 300ms var(--ease-out);
 
