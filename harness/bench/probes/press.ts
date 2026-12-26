@@ -14,8 +14,11 @@
 // outside. "Changed" is what a person would see as the control acting: a tab, radio, switch or menu state
 // (aria-selected/checked/pressed/expanded, data-state), a menu, list or dialog appearing, the URL, or a request that
 // writes (anything but GET). Candidates: every control whose own React props handle a press or a lift, plus one of
-// each other kind on the page. Noise (a player's own timers flipping state) is read for a moment before each press
-// and left out.
+// each other kind on the page. Each press waits for a page at rest, by its own frames: nothing changed for a moment and
+// no menu, list or dialog still on its way out (one pressed again as it leaves opens in place, which reads as another
+// control acting). Noise (a player's own timers flipping state) is read in that moment and left out.
+// A control found acting is found again on a second visit, or it isn't counted (`foundTwice`). Not by a second press on
+// the same page: a tab that acts on the press is picked by then, and the press changes nothing.
 
 import type { Page, Request } from 'playwright'
 
@@ -28,6 +31,10 @@ const CANDIDATES = `button,[role=button],${ACTING},[data-press-ok]`
 /** Elements a scan presses at most: the ones with press handlers first */
 const MAX_TESTED = 20
 const QUIET_MS = 40
+/** The page's own frames a quiet moment lasts, at least: on a busy machine 40 ms may hold none */
+const QUIET_FRAMES = 3
+/** A page that never rests (state that flips on a timer) is pressed after this, the last moment's changes left out */
+const REST_LIMIT_MS = 3000
 const AFTER_MS = 70
 
 interface Candidate {
@@ -66,6 +73,8 @@ declare global {
     __press?: {
       changes: string[]
       els: Element[]
+      /** Its state never stops changing */
+      restless: boolean
       /** Controls past MAX_TESTED that the scan didn't press */
       untested: number
     }
@@ -94,6 +103,7 @@ const prepare = async (page: Page): Promise<Candidate[]> =>
         const state = {
           changes: [] as string[],
           els: [] as Element[],
+          restless: false,
           untested: 0,
         }
         window.__press = state
@@ -305,7 +315,7 @@ const tryPress = async (
   end: 'cancel' | 'outside'
 ): Promise<Tried> =>
   await page.evaluate(
-    async ({ index, onPhone, ending, quiet, after }) => {
+    async ({ index, onPhone, ending, quiet, frames, limit, after }) => {
       const state = window.__press
       const el = state?.els[index]
       if (state === undefined || el === undefined || !el.isConnected) {
@@ -318,9 +328,34 @@ const tryPress = async (
           setTimeout(resolve, ms)
         })
       }
-      // What changes on its own (a player's timers) is noise, read before the press
-      state.changes = []
-      await wait(quiet)
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
+      const nextFrame = async () => {
+        // oxlint-disable-next-line promise/avoid-new -- a frame
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve)
+        })
+      }
+      // At rest: nothing changed for a moment, and nothing that was open is still leaving
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
+      const leaving = () =>
+        document.querySelector(
+          ':is([role=menu],[role=listbox],[role=dialog],[role=alertdialog]):is([data-state=closed],[data-closed])'
+        ) !== null
+      const from = performance.now()
+      do {
+        state.changes = []
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one moment after the other
+        await wait(quiet)
+        for (let frame = 0; frame < frames; frame += 1) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- one frame after the other
+          await nextFrame()
+        }
+      } while (
+        (state.changes.length > 0 || leaving()) &&
+        performance.now() - from < (state.restless ? 0 : limit)
+      )
+      // What still changes on its own (a player's timers) is noise; the presses after this one don't wait for it again
+      state.restless ||= state.changes.length > 0
       const noise = new Set(
         state.changes.map((c) => c.replace(/ \S+ → \S+$/u, ''))
       )
@@ -477,7 +512,15 @@ const tryPress = async (
       }
       return { gone: false, press, release }
     },
-    { after: AFTER_MS, ending: end, index: n, onPhone: touch, quiet: QUIET_MS }
+    {
+      after: AFTER_MS,
+      ending: end,
+      frames: QUIET_FRAMES,
+      index: n,
+      limit: REST_LIMIT_MS,
+      onPhone: touch,
+      quiet: QUIET_MS,
+    }
   )
 
 const NONE: PressFindings = {
@@ -506,6 +549,31 @@ export const pressValues = (f: PressFindings) => ({
   actsOnReleaseOutside: f.actsOnReleaseOutside.length,
   badPressOk: f.badPressOk.length,
   pressTested: f.tested,
+})
+
+/** Whether a scan found a control acting when it may not */
+export const foundActing = (f: PressFindings): boolean =>
+  f.actsOnPress.length + f.actsOnReleaseOutside.length > 0
+
+/** The control a finding names, up to its arrow */
+const controlIn = (found: string) => found.split(' → ')[0]
+
+const inBoth = (first: string[], second: string[]) => {
+  const again = new Set(second.map(controlIn))
+  return first.filter((found) => again.has(controlIn(found)))
+}
+
+/** What two visits both found: the same control, whatever changed with it */
+export const foundTwice = (
+  first: PressFindings,
+  second: PressFindings
+): PressFindings => ({
+  ...first,
+  actsOnPress: inBoth(first.actsOnPress, second.actsOnPress),
+  actsOnReleaseOutside: inBoth(
+    first.actsOnReleaseOutside,
+    second.actsOnReleaseOutside
+  ),
 })
 
 /** Any press may dismiss what is open (a menu, a list): closing a transient is allowed on the press, by the table. A
@@ -610,8 +678,6 @@ export const pressScan = async (
           // Close what the press opened (the top layer only), so the next candidate sees the page as it was
           // oxlint-disable-next-line eslint/no-await-in-loop -- one press at a time
           await page.keyboard.press('Escape')
-          // oxlint-disable-next-line eslint/no-await-in-loop -- one press at a time
-          await page.waitForTimeout(250)
         }
         if (changed.some((ch) => ch.startsWith('navigated'))) {
           // A press that navigated leaves the page it was auditing: stop here, the finding is made

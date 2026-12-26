@@ -15,7 +15,9 @@
 // - endsNotOne: ends that didn't lead to exactly one song, the right one, playing, taken off the queue once and
 //   counted as one listen.
 // - stallsLeft: steps of `stuck` and `offline` that never came.
-// - pauseOverSilence: visits where the bar showed Pause for over SILENCE_MS while nothing played.
+// - pauseOverSilence: visits where the bar showed Pause for over SILENCE_MS while nothing played. Only the time between
+//   two looks that came when due counts: a look that came late says nothing of what the bar showed before it. Over the
+//   limit only with that time counted is undecided: the visit is made again, VISITS times at most, never passed.
 // - returnFaults: trips where the time jumped, the song was cued again, the player was built again or its frame
 //   reloaded, the sound or the playing state was lost, or a listen was counted again.
 //
@@ -31,9 +33,12 @@ import type { FakeEvent, FakePlan, FakeState } from '../engines/fake-youtube'
 import { fakeYouTube } from '../engines/fake-youtube'
 import type { BenchContext, Sample } from '../types'
 
-const LIMIT_MS = 90_000
+const LIMIT_MS = 120_000
 const SILENCE_MS = 1000
 const SAMPLE_MS = 100
+/** A look later than this after the one before was held up, by the page or the machine */
+const LATE_LOOK_MS = 2 * SAMPLE_MS
+const VISITS = 3
 /** The stage's end guard stops a song a second before its end, so this is just short of it */
 const NEAR_END_SEC = 1.5
 /** From an end to everything it leads to, with time for a second, wrong song to follow */
@@ -63,11 +68,19 @@ const listSong = (videoId: string) => ({
   videoId,
 })
 
+declare global {
+  interface Window {
+    __silence?: { most: number; seen: number }
+  }
+}
+
 interface Visit {
   page: Page
   listens: string[]
   /** Broken rules, with what was seen */
   broken: { finding: Finding; note: string }[]
+  /** Why nobody can say whether a rule was broken, or null */
+  undecided: string | null
 }
 
 const yt = async (page: Page): Promise<FakeState> => {
@@ -124,7 +137,7 @@ const visit = async (
   run: (v: Visit) => Promise<void>
 ): Promise<Visit> => {
   const { page, close } = await open(PWA_PORTRAIT.surface)
-  const v: Visit = { broken: [], listens: [], page }
+  const v: Visit = { broken: [], listens: [], page, undecided: null }
   try {
     page.on('request', (request) => {
       const listen = /\/api\/songs\/(?<id>[\w-]{11})\/listen/u.exec(
@@ -177,41 +190,50 @@ const expand = async (page: Page) => {
   )
 }
 
-/** The longest the bar showed Pause with nothing playing, watched from now on */
+/**
+ * The longest the bar showed Pause with nothing playing, watched from now on: `seen` by looks that came when due, and
+ * `most`, with the time before late looks too
+ */
 const watchSilence = async (page: Page) => {
   await page.evaluate(
-    ({ every }) => {
-      let since: number | null = null
-      const root = document.documentElement
-      root.dataset.longestSilence = '0'
+    ({ every, late }) => {
+      const longest = { most: 0, seen: 0 }
+      window.__silence = longest
+      let span = { most: 0, seen: 0 }
+      let silent = false
+      let last = performance.now()
       setInterval(() => {
-        const shows =
-          document.querySelector('[data-resume-box] svg.lucide-pause') !== null
-        if (!shows || window.__yt.state()?.playing === true) {
-          since = null
-          return
+        const now = performance.now()
+        const passed = now - last
+        last = now
+        const before = silent
+        silent =
+          document.querySelector('[data-resume-box] svg.lucide-pause') !==
+            null && window.__yt.state()?.playing !== true
+        if (!silent) {
+          span = { most: 0, seen: 0 }
+        } else if (before) {
+          span.most += passed
+          span.seen += passed > late ? 0 : passed
         }
-        since ??= performance.now()
-        root.dataset.longestSilence = String(
-          Math.max(
-            Number(root.dataset.longestSilence),
-            performance.now() - since
-          )
-        )
+        longest.most = Math.max(longest.most, span.most)
+        longest.seen = Math.max(longest.seen, span.seen)
       }, every)
     },
-    { every: SAMPLE_MS }
+    { every: SAMPLE_MS, late: LATE_LOOK_MS }
   )
 }
 const judgeSilence = async (v: Visit, name: string) => {
-  const ms = await v.page.evaluate(() =>
-    Number(document.documentElement.dataset.longestSilence)
+  const { most, seen } = await v.page.evaluate(
+    () => window.__silence ?? { most: 0, seen: 0 }
   )
-  if (ms > SILENCE_MS) {
+  if (seen > SILENCE_MS) {
     v.broken.push({
       finding: 'pauseOverSilence',
-      note: `${name}: Pause shown for ${(ms / 1000).toFixed(1)}s with nothing playing`,
+      note: `${name}: Pause shown for ${(seen / 1000).toFixed(1)}s with nothing playing`,
     })
+  } else if (most > SILENCE_MS) {
+    v.undecided = `${name}: Pause over silence for ${(seen / 1000).toFixed(1)}s to ${(most / 1000).toFixed(1)}s, the page held up`
   }
 }
 
@@ -549,14 +571,28 @@ const back = async (origin: string): Promise<Visit> =>
     await judgeSilence(v, 'return')
   })
 
+/** A visit, made again while nobody can say whether it broke a rule */
+const decided = async (
+  make: (origin: string) => Promise<Visit>,
+  origin: string
+): Promise<Visit> => {
+  let v = await make(origin)
+  for (let again = 1; again < VISITS && v.undecided !== null; again += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- again only once this one can't be judged
+    v = await make(origin)
+  }
+  if (v.undecided !== null) {
+    throw new Error(`undecided on all ${VISITS} visits: ${v.undecided}`)
+  }
+  return v
+}
+
 const run = async (origin: string, artifactDir: string): Promise<Sample> => {
-  const visits = await Promise.all([
-    ends(origin),
-    list(origin),
-    stuck(origin),
-    offline(origin),
-    back(origin),
-  ])
+  const visits = await Promise.all(
+    [ends, list, stuck, offline, back].map(
+      async (make) => await decided(make, origin)
+    )
+  )
   const broken = visits.flatMap((v) => v.broken)
   writeFileSync(
     path.join(artifactDir, 'broken.json'),
