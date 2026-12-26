@@ -1,5 +1,8 @@
 import { pageWidth } from './page-turn'
 
+// Each balanced line on the page: balances it again if its box or its room changed
+const balanced = new Map<HTMLElement, () => void>()
+
 // Wraps a lyric into lines of even length: the narrowest width that still takes no more
 // lines than a plain wrap. CSS text-wrap: balance does this in Chromium, but WebKit (every iPhone browser)
 // mis-measures <ruby>: a line with furigana that fits on two lines came out as three, the last one a single
@@ -9,7 +12,7 @@ import { pageWidth } from './page-turn'
 // Landscape, 2026-10-26). For the same reason the plain wrap it compares with is taken at the whole room the box
 // may grow to, not at the text's own width
 const keepBalanced = (element: HTMLElement) => {
-  let balanced = { height: 0, width: 0 }
+  let box = { height: 0, width: 0 }
   let page = 0
   const balance = () => {
     const { style } = element
@@ -44,34 +47,41 @@ const keepBalanced = (element: HTMLElement) => {
       }
     }
     style.inlineSize = `${wide}px`
-    balanced = { height: element.offsetHeight, width: element.offsetWidth }
+    box = { height: element.offsetHeight, width: element.offsetWidth }
   }
   balance()
   // A new font or size changes the element's box, and a narrower room squeezes it (it is capped at 100%); the box
-  // set here is no reason to run again
-  const observer = new ResizeObserver(() => {
+  // set here is no reason to run again. A wider room leaves the set box as it was, so only the page says there is more:
+  // the window, or Lock Landscape turning the page by CSS, which resizes no window
+  const again = () => {
     if (
-      element.offsetHeight !== balanced.height ||
-      element.offsetWidth !== balanced.width
+      element.offsetHeight !== box.height ||
+      element.offsetWidth !== box.width ||
+      Math.abs(pageWidth(document.body) - page) > 1
     ) {
       balance()
     }
-  })
+  }
+  balanced.set(element, again)
+  const observer = new ResizeObserver(again)
   observer.observe(element)
-  // A wider room leaves the set box as it was, so only the page says there is more: the window, or Lock Landscape
-  // turning the page by CSS, which resizes no window
-  const widened = new ResizeObserver(() => {
-    if (Math.abs(pageWidth(document.body) - page) > 1) {
-      balance()
-    }
-  })
-  widened.observe(document.body)
+  observer.observe(document.body)
   return () => {
+    balanced.delete(element)
     observer.disconnect()
-    widened.disconnect()
   }
 }
 
 // A ref callback. React calls it with null only when it returned no cleanup
 export const balanceWrap = (element: HTMLElement | null) =>
   element ? keepBalanced(element) : undefined
+
+// Balances the lines within `element` for the size they have now, for who reads them in the same go as it changes: until
+// then each keeps the width of the size before, and may wrap into a row more
+export const rebalance = (element: HTMLElement) => {
+  for (const [line, again] of balanced) {
+    if (element.contains(line)) {
+      again()
+    }
+  }
+}

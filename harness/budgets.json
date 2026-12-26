@@ -11,7 +11,7 @@
     "update-song": "0 since 2026-12-26 (fix/update-keeps-song: whatever a load would cut off holds the update back, src/lib/update-hold.ts). chore/update-song-audit landed with staging's own, songsCut 4 and songsLost 1: a waiting app update loaded the page under a playing song, and the mini bar came back empty. Not to be raised.",
     "home-lists-*": "elements 1000 (web) and 850 (installed app) since 2026-12-26 (perf/home-near-screen: every song of both lists keeps its link and title, only those near the view have the rest); it measured 975 and 821. Before: 2473 and 2341 (chore/home-lists-audit), every song built. blankSongs 0 from the start. Neither to be raised: build less, or sooner (src/components/landing-page).",
     "lyric-break-*": "0 since 2026-12-26 (fix/lyric-place-kept: the rows stay mounted, unseen, between lines). rebuilds 2 from chore/lyric-place-audit, as they unmounted in every break. Not to be raised: keep them (src/components/player-stage/stage-lyrics.tsx › twoRowsOf).",
-    "lyric-place-*": "0 since 2026-12-26 (fix/lyric-place-kept: only the listener's own move writes the saved place). chore/lyric-place-audit landed with staging's own counts, as the stage saved what each screen could fit. translationLost 4 (web) and 2 (pwa-landscape) and floorDetours 1 are staging's own on 2026-12-26 (chore/lyric-place-translation): places worked out before the rows have their new size. fix/translation-place sets them to 0. Not to be raised: fix the place (src/components/player-stage/stage-lyrics.tsx › useTranslationDock).",
+    "lyric-place-*": "0 since 2026-12-26 (fix/lyric-place-kept: only the listener's own move writes the saved place). chore/lyric-place-audit landed with staging's own counts, as the stage saved what each screen could fit. translationLost and floorDetours 0 since the same day (fix/translation-place: places are worked out from the size the rows will have). Before: translationLost 4 (web) and 2 (pwa-landscape), floorDetours 1 (chore/lyric-place-translation). Not to be raised: fix the place (src/components/player-stage/stage-lyrics.tsx › useTranslationDock).",
     "open-song-pwa-portrait": "0 since 2026-12-26 (perf/song-rows-after-opening: the rows under a song wait until its opening is over, and the page, which remembers it has opened, keeps them and plays no opening again). Before, on the day it landed (chore/moving-row-tap-audit): rowsEarly 3 (every card tried), rowsBlink 2 and growsAgain 2. The times are reported, never judged. Not to be raised.",
     "row-tap-*": "0 since 2026-12-26 (fix/moving-row-tap: only a press that caught a flick or a swipe swallows its tap). Before: tapsLost 4 (web) and 3 (pwa-portrait) on the same day (chore/moving-row-tap-audit), every tap tried. Not to be raised.",
     "song-open-*": "0. Before, staging's own numbers on 2026-12-26 (chore/first-song-audit): the installed app upright, the first song from Home and a cold load draw the video at 103px under the top bar, then at 47px without it (stageMovePx 56, barFlips 1 each); on its side the bar shows over the placeholder, then goes (barFlips 1 each); on the website and in iPhone Safari the bar's search and account button are gone over the placeholder, then back (barFlips 1 each). 0 since fix/first-song-in-place. Not to be raised: fix the shared rule (src/hooks/use-player-surface.ts).",
@@ -45,12 +45,12 @@
     "elements": 850
   },
   "lyric-place-pwa-landscape": {
-    "floorDetours": 1,
-    "translationLost": 2
+    "floorDetours": 0,
+    "translationLost": 0
   },
   "lyric-place-web": {
-    "floorDetours": 1,
-    "translationLost": 4
+    "floorDetours": 0,
+    "translationLost": 0
   },
   "lyric-shift-pwa-landscape": {
     "otherLineMoves": 0,

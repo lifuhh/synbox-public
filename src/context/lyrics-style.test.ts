@@ -124,7 +124,7 @@ test('undocking saves the place the docked translation held the rows at; holding
   store.set(lyricsAnchorAtom, 0.97)
   store.set(translationDockedAtom, true)
   // The stage: this screen has no room for the docked translation under the rows' place
-  store.set(rowsHeldAtAtom, 0.71)
+  store.set(rowsHeldAtAtom, { read: () => 0.71 })
   expect(store.get(lyricsAnchorAtom)).toBe(0.97)
   // Docked already: nothing to do
   store.set(translationDockedAtom, true)
