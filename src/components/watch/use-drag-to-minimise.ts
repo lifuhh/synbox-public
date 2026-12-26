@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useEffectEvent, useLayoutEffect } from 'react'
 import type { RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { NavigateFunction } from 'react-router'
@@ -89,6 +89,18 @@ export const minimisePlayer = () => {
   collapseActive?.()
 }
 
+// The grow out of the mini bar is under way, until its last frame or until the page is left, and who waits for its end
+let growing = false
+const waiting = new Set<() => void>()
+// Resolves once that grow is over; null when none is (as app-router.tsx › navSettled for a page change)
+export const growSettled = (): Promise<void> | null =>
+  growing
+    ? // oxlint-disable-next-line promise/avoid-new -- settled by the drag's reset
+      new Promise<void>((resolve) => {
+        waiting.add(resolve)
+      })
+    : null
+
 // The drag on one stage element, until the cleanup; `minimise` once the video has landed on the mini bar. `grow`:
 // the page was opened from the mini bar, so it first runs the drag backwards, from the bar to the stage
 const followDrags = (
@@ -120,13 +132,16 @@ const followDrags = (
     }
   }
 
-  let growing = false
   let grewFor = 0
   const reset = () => {
     cancelAnimationFrame(frame)
     frame = 0
     clearTimeout(grewFor)
     growing = false
+    for (const settled of waiting) {
+      settled()
+    }
+    waiting.clear()
     if (!landed) {
       stopFlight()
       dragEngine(null)
@@ -403,14 +418,18 @@ const minimiseTo = (navigate: NavigateFunction) => {
 // mini bar takes the video from the same box), else it springs back. Opened from the mini bar, the page plays the
 // same way back up, untouched. A finger only: a mouse keeps the stage's clicks. The stage's own taps still work, as
 // a drag swallows only its own click. Any navigation puts the page back. Before paint, so a page opened from the
-// bar never shows a frame of itself in full first
+// bar never shows a frame of itself in full first. `opening`: the page is, so a phone turned back upright or Full Screen
+// ended, which set the drag up again, don't play that way up once more
 export const useDragToMinimise = (
   stageRef: RefObject<HTMLDivElement | null>,
-  enabled: boolean
+  enabled: boolean,
+  opening: boolean
 ) => {
   const navigate = useNavigate()
   const { key } = useLocation()
-  const grow = openedBy(useLocation().state) === 'resume'
+  const resumed = openedBy(useLocation().state) === 'resume'
+  // Read as the drag is set up, not a reason to set it up again
+  const grows = useEffectEvent(() => resumed && opening)
   useLayoutEffect(() => {
     const stage = stageRef.current
     return enabled && stage !== null && key !== ''
@@ -419,8 +438,8 @@ export const useDragToMinimise = (
           () => {
             minimiseTo(navigate)
           },
-          grow
+          grows()
         )
       : undefined
-  }, [stageRef, enabled, navigate, key, grow])
+  }, [stageRef, enabled, navigate, key])
 }

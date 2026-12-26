@@ -1,7 +1,7 @@
 import { useAtomValue } from 'jotai'
 import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router'
+import { startTransition, useEffect, useRef, useState } from 'react'
+import { NavigationType, useLocation, useNavigationType } from 'react-router'
 
 import PlayerRail from '@/components/lyrics-display/player-rail'
 import { DocScroll } from '@/components/shared/doc-scroll'
@@ -10,9 +10,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { currentVideoAtom } from '@/context/atoms'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useWatchMark } from '@/hooks/use-player-surface'
-import { GROW_MS } from '@/lib/grow'
 import { useNextList } from '@/lib/listening/recommendations'
 import { openedBy } from '@/lib/listening/store'
+import { navSettled, swapSettled } from '@/lib/nav/app-router'
 import { isInstalledPhone } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
 import { cn } from '@/utils/cn'
@@ -23,7 +23,7 @@ import { Shelves } from './shelves'
 import { SongMeta } from './song-facts'
 import { SongTitle } from './song-title'
 import { UP_NEXT_COUNT, UpNext } from './up-next'
-import { useDragToMinimise } from './use-drag-to-minimise'
+import { growSettled, useDragToMinimise } from './use-drag-to-minimise'
 
 const WIDE = '(min-width: 1000px)'
 
@@ -106,33 +106,19 @@ const glideToTop = (box: HTMLElement) => {
   requestAnimationFrame(step)
 }
 
-// Opened from the mini bar, the rows under the song (Up Next, the shelves: about half the page) wait for the grow
-// out of the bar: the page's first layout, which the grow runs through, has that much less to lay out
-const useAfterGrow = () => {
-  const resumed = openedBy(useLocation().state) === 'resume'
-  const [ready, setReady] = useState(!resumed)
-  useEffect(() => {
-    const id = ready
-      ? 0
-      : window.setTimeout(() => {
-          setReady(true)
-        }, GROW_MS)
-    return () => {
-      clearTimeout(id)
-    }
-  }, [ready])
-  return ready
-}
-
 const NarrowBelow = ({
   videoId,
   version,
+  rows,
 }: {
   videoId: string
   version: number | null
+  rows: boolean
 }) => {
   const more = useMoreLikeThis(videoId)
-  const rows = useAfterGrow()
+  // Rows that come after the page fade in. A page that already had them (the phone turned back upright) just shows them
+  // oxlint-disable-next-line react/hook-use-state -- fixed on the first render, never set
+  const [late] = useState(!rows)
   // A new song starts at the top of the list under the video, as on YouTube
   const scroller = useRef<HTMLDivElement>(null)
   const scrolledFor = useRef(videoId)
@@ -180,7 +166,7 @@ const NarrowBelow = ({
         {upright && lyrics}
         <div className='flex flex-col gap-4 px-4 pt-4 pb-(--safe-bottom)'>
           <SongInfo compact />
-          <div className={cn('pb-6', rows && 'appear')}>
+          <div className={cn('pb-6', late && rows && 'appear')}>
             {rows && (
               <>
                 <PlaylistPanel videoId={videoId} foldable className='mb-4' />
@@ -241,13 +227,15 @@ const WideBelow = ({
 // What goes under (and beside) the video, by the page's width
 const Below = ({
   wide,
+  rows,
   ...props
 }: {
   wide: boolean
+  rows: boolean
   videoId: string
   version: number | null
   theater: boolean
-}) => (wide ? <WideBelow {...props} /> : <NarrowBelow {...props} />)
+}) => (wide ? <WideBelow {...props} /> : <NarrowBelow {...props} rows={rows} />)
 
 // Under the stage while the page still checks what the video is: the title's place, so the song's own fills it
 const BelowLoading = ({ wide }: { wide: boolean }) =>
@@ -267,6 +255,32 @@ const BelowLoading = ({ wide }: { wide: boolean }) =>
       <Skeleton className='h-4 w-1/3' />
     </div>
   )
+
+// Opening a song, the rows under it (Up Next, the shelves: a third of the page, nearly all below the screen) wait until
+// the opening is over, the page change or the grow out of the mini bar, so its first frame has that much less to lay
+// out and they never land in a moving one. An opening only: Back needs them there to return to its place, and a page
+// already open keeps them through full screen and a turn of the phone
+const useOpened = () => {
+  const pushed = useNavigationType() !== NavigationType.Pop
+  const resumed = openedBy(useLocation().state) === 'resume'
+  const [opened, setOpened] = useState(!pushed && !resumed)
+  useEffect(() => {
+    let left = opened
+    const open = async () => {
+      await Promise.allSettled([navSettled(), swapSettled(), growSettled()])
+      if (!left) {
+        startTransition(() => {
+          setOpened(true)
+        })
+      }
+    }
+    void open()
+    return () => {
+      left = true
+    }
+  }, [opened])
+  return opened
+}
 
 // The player page around its stage. `surface` 'stage' is the stage alone, the whole screen, as the player
 // always was; 'watch' lays the page out around it. The stage keeps its place in the tree either way, so
@@ -303,11 +317,18 @@ export const WatchPage = ({
   // The installed app held upright: drag the video down to minimise it
   const stageBox = useRef<HTMLDivElement>(null)
   const minimisable = watch && !wide && isInstalledPhone()
-  useDragToMinimise(stageBox, minimisable)
+  const rows = useOpened()
+  useDragToMinimise(stageBox, minimisable, !rows)
   const below = loading ? (
     <BelowLoading wide={wide} />
   ) : (
-    <Below wide={wide} videoId={videoId} version={version} theater={theater} />
+    <Below
+      wide={wide}
+      rows={rows}
+      videoId={videoId}
+      version={version}
+      theater={theater}
+    />
   )
 
   // Outside the page, which fades as the drag goes on
