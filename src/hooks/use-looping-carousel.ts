@@ -37,6 +37,8 @@ interface Gliding {
   fromX: number
   toX: number
   to: number
+  // Let go by a hand (a flick, a trackpad's swipe), not a step of the row's own or of its arrows
+  thrown: boolean
   path: Glide
   frame: number
 }
@@ -49,6 +51,8 @@ interface Drag {
   startY: number
   startScroll: number
   from: number
+  // The slide a step was on its way to when this press stopped it
+  heading: number | null
   dragging: boolean
   samples: { t: number; x: number }[]
 }
@@ -196,7 +200,8 @@ const driveCarousel = (
     }
   }
 
-  const glideTo = (to: number, velocityPx: number, restMs = STEP_MS) => {
+  // `stepMs`: a step's length from rest; without it, the glide is a hand's throw
+  const glideTo = (to: number, velocityPx: number, stepMs?: number) => {
     stopGlide()
     const toX = xOf(to)
     if (reducedMotion()) {
@@ -209,7 +214,8 @@ const driveCarousel = (
     const current: Gliding = {
       frame: 0,
       fromX: rowX,
-      path: planGlide(toX - rowX, velocityPx, restMs),
+      path: planGlide(toX - rowX, velocityPx, stepMs ?? STEP_MS),
+      thrown: stepMs === undefined,
       to,
       toX,
     }
@@ -273,14 +279,20 @@ const driveCarousel = (
     }
     suppressClick = false
     window.clearTimeout(settleTimer)
-    const caught = glide !== null || swipe !== null
+    // Catching the row someone threw only stops it. A step is nobody's throw: a tap on it is a tap on the song, so
+    // the row stays where it is and the song under the press is still there when it lifts
+    const heading = glide?.thrown === false ? glide.to : null
+    const caught = swipe !== null || glide?.thrown === true
     swipe = null
     window.clearTimeout(swipeTimer)
     stopGlide()
-    recentre()
+    if (heading === null) {
+      recentre()
+    }
     drag = {
       dragging: caught,
       from: Math.round(position()),
+      heading,
       id,
       samples: [],
       startScroll: rowX,
@@ -290,6 +302,13 @@ const driveCarousel = (
     }
     if (caught) {
       snap(false)
+    }
+  }
+
+  // A press that stopped a step and never dragged the row lets the step finish
+  const finishStep = ({ heading }: Drag) => {
+    if (heading !== null) {
+      glideTo(heading, 0, STEP_MS)
     }
   }
 
@@ -303,6 +322,7 @@ const driveCarousel = (
       }
       if (dy >= dx) {
         drag = null
+        finishStep(current)
         return false
       }
       current.dragging = true
@@ -325,9 +345,11 @@ const driveCarousel = (
     if (!drag) {
       return
     }
-    const { dragging, from, samples } = drag
+    const released = drag
+    const { dragging, from, samples } = released
     drag = null
     if (!dragging) {
+      finishStep(released)
       return
     }
     suppressClick = true
