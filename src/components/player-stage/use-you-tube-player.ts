@@ -17,7 +17,7 @@ import {
   togglePlay,
 } from './playback-session'
 import { usePlayback, useSurface } from './use-playback'
-import { placeEngine } from './youtube-engine'
+import { placeEngine } from './video-layer'
 import type { YouTubeQuirks } from './youtube-quirks'
 
 interface UseYouTubePlayerOptions extends Surface {

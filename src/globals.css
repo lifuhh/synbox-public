@@ -1153,7 +1153,7 @@
   }
 }
 
-/* No background of its own: youtube-engine's fixed layer is the black behind the video, and the page's
+/* No background of its own: the video's own layer (video-layer) is the black behind it, and the page's
    positioned wrappers would paint one over that layer, hiding the video */
 @utility watch-stage {
   flex-shrink: 0;
@@ -1177,7 +1177,7 @@
   }
 }
 
-/* youtube-engine's fixed video layer takes the wide watch page's rounded corners (watch-stage) */
+/* The video's layer (video-layer) takes the wide watch page's rounded corners (watch-stage) */
 @media (min-width: 1000px) {
   html[data-watch] [data-stage-video] {
     border-radius: 0.75rem;
@@ -2365,7 +2365,7 @@ html[data-installed] *::-webkit-scrollbar {
     }
   }
 
-  /* The video flies between the player and the mini bar (youtube-engine › fly); what is around it fades in on the
+  /* The video flies between the player and the mini bar (video-layer › fly); what is around it fades in on the
      same curve: the bar when the player is left, the player's page when the bar is tapped (data-player-enter, set
      by player-page.tsx). A fade only: a move would shift the box the video is laid over mid-flight. Not where
      the drag to minimise draws both ways itself (use-drag-to-minimise.ts): the bar it lands on (mini-bar.tsx ›
