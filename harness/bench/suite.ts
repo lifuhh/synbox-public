@@ -30,6 +30,7 @@ import type { LayoutPage, OpenedState } from './probes/layout'
 import { lyricDockAudit } from './probes/lyric-dock'
 import { lyricShiftAudit } from './probes/lyric-shift'
 import { lyricUndockAudit } from './probes/lyric-undock'
+import { MINI_BAR_FINDINGS, miniBarAudit } from './probes/mini-bar'
 import { HERO_FLIGHT, motionAudit } from './probes/motion'
 import type { Morph } from './probes/motion'
 import { NAV_MOTION_FINDINGS, navMotionAudit } from './probes/nav-motion'
@@ -127,6 +128,8 @@ const PAGE_CHANGE = [
   'src/components/shared/tab-bar.tsx',
   'src/components/shared/route-arrival.tsx',
 ]
+/** The tabs, which load the mini bar: it is on every tab page, in no route's own code */
+const TAB_BAR = 'src/components/shared/tab-bar.tsx'
 
 /**
  * Lighthouse's mobile lab: a mid-range phone on slow 4G, where load regressions show first. The service worker is
@@ -614,6 +617,18 @@ export const SUITE: Benchmark[] = [
     timing: true,
     title:
       'The tab bar across page changes in the installed app (WebKit, 390×844), every frame: moving during the change, turning back after it, or ending small; a quick second tap on a tab lost; the longest freeze after a tab is tapped',
+  },
+  {
+    // One song across the player page and the installed app's mini bar, against a stand-in for YouTube's player: its
+    // end, a next song that never starts or fails offline, down to the bar and back (probes/mini-bar.ts)
+    id: 'mini-bar',
+    metrics: MINI_BAR_FINDINGS.map((key) => count(key)),
+    run: miniBarAudit,
+    runs: 1,
+    scope: probe('mini-bar', ['/', PLAYER], [TAB_BAR]),
+    surface: PWA_PORTRAIT.surface,
+    title:
+      'A song across the player page and the mini bar in the installed app (WebKit, 390×844), YouTube played by a stand-in: ends that don’t lead to exactly one next song, a song that never starts or failed offline left as it is, Pause shown over silence, and trips to the bar and back that jump, reload, mute, stop or count the song again',
   },
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending
