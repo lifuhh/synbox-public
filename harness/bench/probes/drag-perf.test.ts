@@ -77,6 +77,10 @@ test("a drag is judged by the page's own work, and an undecided one is run again
   expect(
     await run([drag(57, false, { fast: 20, slow: 60, work: 1900 }), drag(0)])
   ).toMatchObject({ redos: 0, verdict: 'over', work: 903 })
+  // check-2026-12-26T10-34-49: 14% of its time on slow cores, no more work than ever, just over budget by its time
+  expect(
+    await run([drag(12, false, { fast: 60, slow: 10, work: 4000 })])
+  ).toMatchObject({ verdict: 'fine' })
   // More work than that, and 18ms of it or 58
   const either = drag(57, false, { fast: 0, slow: 72, work: 1900 })
   expect(await run([either, waited])).toMatchObject({

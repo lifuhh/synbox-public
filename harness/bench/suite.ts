@@ -46,6 +46,7 @@ import {
 import { ROW_SWAP_FINDINGS, rowSwapAudit } from './probes/row-swap'
 import { ROW_TAP_FINDINGS, rowTapAudit } from './probes/row-tap'
 import { buildSize } from './probes/size'
+import { SONG_OPEN_FINDINGS, songOpenAudit } from './probes/song-open'
 import {
   THEATER_MOTION_FINDINGS,
   theaterMotionAudit,
@@ -488,6 +489,20 @@ const OPEN_SONG: Benchmark = {
     'A song opened from a card and from the mini bar (installed app): the rows under it built while the opening still draws, missing, or gone for a frame after a turn of the phone or the end of Full Screen, and the bar’s grow played again there',
 }
 
+/**
+ * The first song of a session and a cold load of one: the page takes over from its placeholder without moving the
+ * video or bringing the top bar back (probes/song-open.ts)
+ */
+const songOpen = (v: View): Benchmark => ({
+  id: `song-open-${v.name}`,
+  metrics: SONG_OPEN_FINDINGS.map((key) => count(key)),
+  run: songOpenAudit(v),
+  runs: 1,
+  scope: probe('song-open', ['/', PLAYER], [TOP_BAR]),
+  surface: v.surface,
+  title: `A song opening (${v.label}), first from Home and by a cold load, every frame: how far the video moves as the page takes over from its placeholder, and the top bar coming or going more than once`,
+})
+
 /** A page's audits in its views: at rest, then each state it opens in that view */
 const layouts = (page: LayoutPage, views: View[]): Benchmark[] =>
   views.flatMap((v) => [
@@ -603,6 +618,7 @@ export const SUITE: Benchmark[] = [
   ...[WEB, PWA_PORTRAIT].map(accountState),
   ...[WEB, PWA_PORTRAIT].map(rowTap),
   OPEN_SONG,
+  ...[...ALL_VIEWS, SAFARI_PORTRAIT].map(songOpen),
   // Home's search flies into the top bar in a browser: on desktop every pass, both ways at both speeds; in iPhone
   // Safari (both ways up) at least the flights home, since a bar that has slid away by the time the field leaves
   // takes it in unseen. The installed app's top bar has no search on Home (measured: no flight in pwa-portrait or

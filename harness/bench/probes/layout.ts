@@ -31,7 +31,14 @@ import {
   signIn,
   versionsSession,
 } from './lab-seeds'
-import { pressNotes, pressScanIn, pressValues } from './press'
+import {
+  foundActing,
+  foundTwice,
+  pressNotes,
+  pressScanIn,
+  pressValues,
+} from './press'
+import type { PressFindings } from './press'
 
 export interface LayoutPage {
   name: string
@@ -1471,6 +1478,13 @@ const openState = async (
   }
 }
 
+interface Audited {
+  samples: Sample[]
+  errors: string[]
+  /** What the press scan found; none when the visit failed */
+  press?: PressFindings
+}
+
 /** One run of an audit; `at` says what it is doing, for the time limit */
 const auditOnce = async (
   p: LayoutPage,
@@ -1479,7 +1493,7 @@ const auditOnce = async (
   shot: string,
   at: { step: string },
   state?: OpenedState
-): Promise<{ samples: Sample[]; errors: string[] }> => {
+): Promise<Audited> => {
   const { origin } = new URL(url)
   const { page, close, safe } = await open(surface)
   // The first app error ends the wait for the page's readiness: a crashed page never fires its marks, and its
@@ -1750,6 +1764,7 @@ const auditOnce = async (
     ]
     return {
       errors: [],
+      press,
       samples: [
         {
           notes,
@@ -1807,28 +1822,26 @@ const auditLimitMs = (): number =>
       Math.min(2, Math.max(1, os.loadavg()[0] / os.availableParallelism()))
   )
 
-/** One page at one URL on one screen, its screenshot saved to `shot` */
-export const auditPage = async (
+/** One visit to a page, given up when stuck */
+const visitPage = async (
   p: LayoutPage,
   surface: Surface,
   url: string,
   shot: string,
   state?: OpenedState
-): Promise<{ samples: Sample[]; errors: string[] }> => {
+): Promise<Audited> => {
   const at = { step: 'opening the page' }
   const limit = auditLimitMs()
   let timer: ReturnType<typeof setTimeout> | undefined
   // oxlint-disable-next-line promise/avoid-new -- settles when the limit passes
-  const stuck = new Promise<{ samples: Sample[]; errors: string[] }>(
-    (resolve) => {
-      timer = setTimeout(() => {
-        resolve({
-          errors: [`audit stuck for ${limit / 1000}s while ${at.step}`],
-          samples: [],
-        })
-      }, limit)
-    }
-  )
+  const stuck = new Promise<Audited>((resolve) => {
+    timer = setTimeout(() => {
+      resolve({
+        errors: [`audit stuck for ${limit / 1000}s while ${at.step}`],
+        samples: [],
+      })
+    }, limit)
+  })
   try {
     return await Promise.race([
       auditOnce(p, surface, url, shot, at, state),
@@ -1836,6 +1849,49 @@ export const auditPage = async (
     ])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/**
+ * One page at one URL on one screen, its screenshot saved to `shot`. A control found acting on a press is looked for
+ * again on a second visit, and counted only when both found it (press.ts › foundTwice)
+ */
+export const auditPage = async (
+  p: LayoutPage,
+  surface: Surface,
+  url: string,
+  shot: string,
+  state?: OpenedState
+): Promise<{ samples: Sample[]; errors: string[] }> => {
+  const { errors, press, samples } = await visitPage(
+    p,
+    surface,
+    url,
+    shot,
+    state
+  )
+  if (press === undefined || !foundActing(press)) {
+    return { errors, samples }
+  }
+  const second = await visitPage(p, surface, url, shot, state)
+  if (second.press === undefined) {
+    return { errors: second.errors, samples: [] }
+  }
+  const both = foundTwice(press, second.press)
+  const once = new Set(pressNotes(press))
+  const kept = pressNotes(both)
+  return {
+    errors,
+    samples: samples.map(({ notes = [], values }) => ({
+      notes: [
+        ...notes.filter((note) => !once.has(note)),
+        ...kept,
+        ...[...once]
+          .filter((note) => !kept.includes(note))
+          .map((note) => `on one visit of two, not counted: ${note}`),
+      ],
+      values: { ...values, ...pressValues(both) },
+    })),
   }
 }
 

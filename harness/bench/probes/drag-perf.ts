@@ -72,9 +72,10 @@ const WORK_FITS: Record<Surface['engine'], Record<DragLayout, number>> = {
   chromium: { karaoke: 600, 'karaoke-docked': 600, 'one-line': 280 },
   webkit: { karaoke: 1500, 'karaoke-docked': 1500, 'one-line': 400 },
 }
-/** Over this share of its time on slow cores, a drag was slowed by the machine: 0 to 0.13 when it wasn't, 0.34 to 0.70
- * beside another app's compile */
-const SLOWED_SHARE = 0.2
+/** Over this share of its time on slow cores, a drag was slowed by the machine. The time blocked grows with the share:
+ * Chromium, Karaoke Style, the same work each time, at most 7.5 ms a move up to 0.1, 9.3 at 0.12 and over budget from
+ * 0.14 (42 drags, 2026-12-26). At 0.2 a drag in between failed for the machine's time */
+const SLOWED_SHARE = 0.1
 /** An idle gap past this, with nothing driving the page, is the machine (motion.ts › STALL_MS) */
 const STALL_MS = 50
 const IDLE_MS = 600
