@@ -1056,6 +1056,15 @@ const shownRowsOf = (layer: HTMLElement) =>
     ),
   ].filter((row) => row.offsetHeight > 0)
 
+// The shape of the rows' lines, wherever their block stands: each one's height, and the upper one's floor over the lower
+const rowsShapeOf = (layer: HTMLElement) =>
+  [
+    layer
+      .querySelector<HTMLElement>('[data-lyric-floor]')
+      ?.style.getPropertyValue('--upper-floor'),
+    ...shownRowsOf(layer).map((row) => row.offsetHeight),
+  ].join(' ')
+
 // The rows' drawn lines within the lyrics' layer: their boxes, not their block, which also holds the docked place
 const rowsTextOf = (layer: HTMLElement): Span | null => {
   const rows = shownRowsOf(layer)
@@ -1495,7 +1504,7 @@ interface Seat {
   room: string
   turn: string
   from: number
-  // null: no room beside the rows (`rows`, where their lines stood), so drawn docked
+  // null: no room beside the rows (`rows`, the shape of their lines), so drawn docked
   anchor: number | null
   rows: string
 }
@@ -1616,13 +1625,14 @@ const useTranslationDock = (
       const was = seat.current?.saved === savedAnchor ? seat.current : null
       const now = {
         room: placeRoomOf(layer, scale),
-        rows: JSON.stringify(rowsTextOf(layer)),
+        rows: rowsShapeOf(layer),
         saved: savedAnchor,
         turn: `${active} ${rowsAt}`,
       }
       const resized = was !== null && was.room !== now.room
       if (docked) {
-        // Off the rows first, where it can be measured
+        // Off the rows first, where it can be measured. Only for lines of another shape: docking lifts rows that stand
+        // low, and judged by where they stand it would be taken off at the end of each lift, find no room, and dock again
         if (resized || (was?.turn === now.turn && was.rows !== now.rows)) {
           seat.current = null
           setPlace(null)
