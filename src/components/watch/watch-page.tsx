@@ -9,6 +9,7 @@ import { MinimiseGhost } from '@/components/shared/minimise-ghost'
 import { Skeleton } from '@/components/ui/skeleton'
 import { currentVideoAtom } from '@/context/atoms'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { useWatchMark } from '@/hooks/use-player-surface'
 import { GROW_MS } from '@/lib/grow'
 import { useNextList } from '@/lib/listening/recommendations'
 import { openedBy } from '@/lib/listening/store'
@@ -298,12 +299,7 @@ export const WatchPage = ({
       }
     }
   }, [videoId, watch, wide])
-  useEffect(() => {
-    document.documentElement.toggleAttribute('data-watch', watch)
-    return () => {
-      delete document.documentElement.dataset.watch
-    }
-  }, [watch])
+  useWatchMark(watch)
   // The installed app held upright: drag the video down to minimise it
   const stageBox = useRef<HTMLDivElement>(null)
   const minimisable = watch && !wide && isInstalledPhone()

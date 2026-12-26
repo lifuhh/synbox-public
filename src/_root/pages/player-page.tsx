@@ -26,20 +26,14 @@ import {
   chartSongAtom,
   currentVideoAtom,
   lyricsStyleSongAtom,
-  playerSurfaceAtom,
   showSharedLyricsStyleAtom,
-  stageFullscreenAtom,
   theaterShownAtom,
   watchLayoutAtom,
 } from '@/context/atoms'
-import {
-  PHONE_QUERY,
-  UPRIGHT_SETTLE_MS,
-  useLandscapeHeld,
-  useLandscapeHold,
-} from '@/hooks/use-landscape-lock'
+import { useLandscapeHold } from '@/hooks/use-landscape-lock'
 import { useLyricsReady } from '@/hooks/use-lyrics-ready'
-import { useMediaQuery } from '@/hooks/use-media-query'
+import { PHONE_ON_ITS_SIDE, useMediaQuery } from '@/hooks/use-media-query'
+import { usePlayerSurface } from '@/hooks/use-player-surface'
 import { useSongVisit } from '@/hooks/use-song-visit'
 import type { SongVisit } from '@/hooks/use-song-visit'
 import { useViewportContain } from '@/hooks/use-viewport-contain'
@@ -63,62 +57,13 @@ import { decodeSharedStyle } from '@/lib/lyrics-style'
 import { countListen } from '@/lib/song-stats'
 import { handleVideoRoute } from '@/utils/route-handler.ts'
 
-// The stage alone fills the screen in fullscreen (or iPhone's stand-in), on a phone on its side, and while Lock
-// Landscape or a phone's Full Screen holds it on its side; otherwise the page is the watch page around it. A
-// phone is in fullscreen only through that hold, so the watch page is back the moment the hold ends, not when
-// the browser has finished leaving fullscreen. A video that doesn't play has no stage: its page is an ordinary
-// one. `loaded`: the stage is on the page (nothing turns while the player loads). `checking`: whether it plays isn't
-// known yet, so the page is laid out as if it does (the stage's placeholder where the stage will be), and nothing
-// turns until it is known
-// A phone on its side, as the stage follows it: at once when it turns on its side, but only once the screen has
-// stayed upright (UPRIGHT_SETTLE_MS) when it turns back, so a phone set down on a dock doesn't swap the page twice
-const useSettledShort = (short: boolean) => {
-  const [settled, setSettled] = useState(short)
-  if (short && !settled) {
-    setSettled(true)
-  }
-  useEffect(() => {
-    const settle = () => {
-      const timer = setTimeout(() => {
-        setSettled(false)
-      }, UPRIGHT_SETTLE_MS)
-      return () => {
-        clearTimeout(timer)
-      }
-    }
-    return short ? undefined : settle()
-  }, [short])
-  return settled
-}
-
-const usePlayerSurface = (
-  playable: boolean,
-  loaded: boolean,
-  checking: boolean
-) => {
-  useLandscapeHold(playable && loaded)
-  const fullscreen = useAtomValue(stageFullscreenAtom)
-  const phone = useMediaQuery(PHONE_QUERY)
-  const short = useMediaQuery(
-    '(orientation: landscape) and (max-height: 500px)'
-  )
-  const held = useLandscapeHeld()
-  const onItsSide = useSettledShort(short)
-  const surface =
-    (playable || checking) && ((fullscreen && !phone) || onItsSide || held)
-      ? 'stage'
-      : 'watch'
-  useViewportContain(surface === 'stage' && short)
-  const setSurface = useSetAtom(playerSurfaceAtom)
-  useEffect(() => {
-    setSurface(surface)
-  }, [surface, setSurface])
-  useEffect(
-    () => () => {
-      setSurface(null)
-    },
-    [setSurface]
-  )
+// How the page shows its stage, and what holds the phone on its side with it. `ready`: the video plays and its stage is
+// on the page; nothing turns before that
+const useStageSurface = (hasStage: boolean, ready: boolean) => {
+  useLandscapeHold(ready)
+  const surface = usePlayerSurface(hasStage)
+  const onItsSide = useMediaQuery(PHONE_ON_ITS_SIDE)
+  useViewportContain(surface === 'stage' && onItsSide)
   return surface
 }
 
@@ -373,16 +318,15 @@ const PlayerPage = () => {
   // the stage (and with it YouTube's player) mounts only for a video that plays
   const stageId =
     isLoading || presence.kind === 'checking' ? null : stageVideoId
-  const surface = usePlayerSurface(
-    playable,
-    stageVideoId !== null,
-    presence.kind === 'checking'
+  const surface = useStageSurface(
+    error === null && (playable || presence.kind === 'checking'),
+    playable && stageVideoId !== null
   )
   const wide = useMediaQuery('(min-width: 1000px)')
   const { layout, toggleTheater } = useTheater(surface, wide)
   const steps = useSongSteps(videoId)
 
-  if (error !== null && error !== '') {
+  if (error !== null) {
     return (
       <div className='flex h-(--app-h) w-full flex-col items-center justify-center gap-4 px-4 text-center'>
         <p className='text-error-strong'>{error}</p>
