@@ -89,6 +89,18 @@ export const minimisePlayer = () => {
   collapseActive?.()
 }
 
+// The grow out of the mini bar is under way, until its last frame or until the page is left, and who waits for its end
+let growing = false
+const waiting = new Set<() => void>()
+// Resolves once that grow is over; null when none is (as app-router.tsx › navSettled for a page change)
+export const growSettled = (): Promise<void> | null =>
+  growing
+    ? // oxlint-disable-next-line promise/avoid-new -- settled by the drag's reset
+      new Promise<void>((resolve) => {
+        waiting.add(resolve)
+      })
+    : null
+
 // The drag on one stage element, until the cleanup; `minimise` once the video has landed on the mini bar. `grow`:
 // the page was opened from the mini bar, so it first runs the drag backwards, from the bar to the stage
 const followDrags = (
@@ -120,13 +132,16 @@ const followDrags = (
     }
   }
 
-  let growing = false
   let grewFor = 0
   const reset = () => {
     cancelAnimationFrame(frame)
     frame = 0
     clearTimeout(grewFor)
     growing = false
+    for (const settled of waiting) {
+      settled()
+    }
+    waiting.clear()
     if (!landed) {
       stopFlight()
       dragEngine(null)
