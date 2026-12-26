@@ -7,6 +7,7 @@ const SHEET =
   'https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@100..900&family=Noto+Sans+SC:wght@400..900&display=swap'
 
 let added: Promise<void> | undefined
+let known = false
 
 const add = async () => {
   // oxlint-disable-next-line promise/avoid-new -- turns the stylesheet's events into a promise
@@ -29,7 +30,11 @@ const add = async () => {
 export const cjkFonts = async () => {
   added ??= add()
   await added
+  known = true
 }
+
+// Whether every font the text laid out so far asks for is in
+export const fontsAreIn = () => known && document.fonts.status === 'loaded'
 
 const begin = () => {
   void cjkFonts()

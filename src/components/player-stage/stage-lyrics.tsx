@@ -38,8 +38,10 @@ import {
   translationFirstAtom,
   lyricsStylePanelAtom,
 } from '@/context/atoms'
+import { useFontsIn } from '@/hooks/use-fonts-in'
 import { useLyricsSurface, usePortrait } from '@/hooks/use-media-query'
 import { balanceWrap } from '@/lib/balance-wrap'
+import { fontsAreIn } from '@/lib/cjk-fonts'
 import { parseRubyHtml } from '@/lib/furigana'
 import type { PlaybackClock, TwoLineView } from '@/lib/karaoke'
 import {
@@ -470,6 +472,8 @@ const fitSong = (
   // The docked translation's place last read, already taken out of `height`
   let slot = 0
   let measuredFor = ''
+  // Measured before the fonts were in: `fontsIn` measures again, as WebKit doesn't always say so (loadingdone)
+  let early = false
   let shortestLine = -1
   // Each size tried on the copy: its tallest line, which is shortest, and the gap between the rows
   const tried = new Map<
@@ -617,6 +621,7 @@ const fitSong = (
     }
     clearTimeout(idle)
     tried.clear()
+    early = !fontsAreIn()
     measuredFor = `${layer.clientWidth}x${layer.clientHeight}`
     const pad = getComputedStyle(block)
     slot = dockedSlotOf(reserve)
@@ -662,6 +667,11 @@ const fitSong = (
   document.fonts.addEventListener('loadingdone', measure)
   measure()
   return {
+    fontsIn: () => {
+      if (early) {
+        measure()
+      }
+    },
     setScale: (next: number) => {
       shownScale = next
       // A docked translation's place grows and shrinks with the size, and the room with it
@@ -758,6 +768,7 @@ const TwoRows = ({
   songLines,
   songTranslations,
   scale,
+  fontsIn,
 }: {
   view: TwoLineView
   rowsOf: (index: number) => ReactNode
@@ -768,6 +779,8 @@ const TwoRows = ({
   // place is sized for the tallest, and the rows' fit leaves room for it
   songTranslations: ReactNode
   scale: number
+  // The rows show in the same commit, so their first frame has the wraps they keep
+  fontsIn: boolean
 }) => {
   const gridRef = useRef<HTMLDivElement>(null)
   const linesRef = useRef<HTMLDivElement>(null)
@@ -799,6 +812,11 @@ const TwoRows = ({
   useLayoutEffect(() => {
     fitRef.current?.setScale(scale)
   }, [scale])
+  useLayoutEffect(() => {
+    if (fontsIn) {
+      fitRef.current?.fontsIn()
+    }
+  }, [fontsIn])
 
   // The upper line's floor, kept while its line stays: a rise for one lower line isn't undone by the next
   const placed = useRef<{ line: number; floor: number } | null>(null)
@@ -1803,6 +1821,22 @@ const NO_VIEW: TwoLineView = { active: -1, rows: [-1, -1] }
 const sameView = (a: TwoLineView, b: TwoLineView) =>
   a.active === b.active && a.rows[0] === b.rows[0] && a.rows[1] === b.rows[1]
 
+// The lines to draw. Two lines stand on wraps their fonts decide (the docked translation's place, the shared size), so
+// they are none until the fonts are in, and the song is laid out unseen meanwhile
+const useLineView = (
+  videoId: string,
+  twoLines: boolean,
+  laid: boolean,
+  playing: boolean
+) => {
+  const [sung, setSung] = useState(NO_VIEW)
+  const showView = useCallback((next: TwoLineView) => {
+    setSung((current) => (sameView(current, next) ? current : next))
+  }, [])
+  const fontsIn = useFontsIn(videoId, laid, playing)
+  return { fontsIn, showView, view: twoLines && !fontsIn ? NO_VIEW : sung }
+}
+
 export const StageLyrics = ({
   videoId,
   player,
@@ -1823,10 +1857,6 @@ export const StageLyrics = ({
   const { data: versionLyrics } = useGetLyricsVersion(videoId, version)
   const data = version === null ? activeLyrics : versionLyrics
   const lyrics = useMemo(() => parseLyricsDocument(data), [data])
-  const [view, setView] = useState(NO_VIEW)
-  const showView = useCallback((next: TwoLineView) => {
-    setView((current) => (sameView(current, next) ? current : next))
-  }, [])
 
   // v2 timing applies only when it was generated for exactly these lines
   const { data: karaokeDoc } = useGetKaraokeById(videoId, version)
@@ -1903,6 +1933,13 @@ export const StageLyrics = ({
     [lyrics]
   )
 
+  const lineCount = karaokeLines?.length ?? lyrics?.lines.length ?? 0
+  const { view, showView, fontsIn } = useLineView(
+    videoId,
+    twoLines,
+    lineCount > 0,
+    playing
+  )
   const { subscribeFrame } = player
   // ?timingProbe=1: one recording per page, across line changes
   const probeRef = useRef<ProbeSample[] | null>(null)
@@ -1998,8 +2035,6 @@ export const StageLyrics = ({
       />
     )
   }
-  // Two lines size both rows to the song's tallest line: every line, laid out once per song and look
-  const lineCount = karaokeLines?.length ?? lyrics?.lines.length ?? 0
   // A line as Two Lines lays it out, untimed: for measuring, and for the room each row keeps
   const quietRowsOf = useCallback(
     (index: number) => {
@@ -2024,6 +2059,7 @@ export const StageLyrics = ({
     },
     [lyrics, karaokeLines, spans, showLyrics, showRomaji]
   )
+  // Two lines size both rows to the song's tallest line: every line, laid out once per song and look
   const songLines = useMemo(
     () =>
       Array.from({ length: twoLines ? lineCount : 0 }, (_, index) => (
@@ -2145,6 +2181,7 @@ export const StageLyrics = ({
                 songLines={songLines}
                 songTranslations={songTranslations}
                 scale={scale}
+                fontsIn={fontsIn}
               />
               {underRows}
             </>
