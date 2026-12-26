@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { onPageRefresh } from '@/lib/home-refresh'
+import { cn } from '@/utils/cn'
 
 // The spinner shows at least this long, so a refresh with nothing new still reads as one
 const MIN_SHOWN_MS = 600
@@ -26,6 +27,8 @@ export const PageRefresh = ({
   refresh: () => Promise<(() => void)[]>
 }) => {
   const [refreshing, setRefreshing] = useState(false)
+  // Only while it is seen, its fade out included: hidden, it restyled the page on every frame
+  const [turning, setTurning] = useState(false)
   const load = useEffectEvent(refresh)
 
   useEffect(() => {
@@ -46,6 +49,9 @@ export const PageRefresh = ({
             const ready = updates
             updates = []
             timer = window.setTimeout(() => {
+              if (started === 0) {
+                setTurning(false)
+              }
               for (const update of ready) {
                 update()
               }
@@ -62,6 +68,7 @@ export const PageRefresh = ({
       started = performance.now()
       worked = false
       setRefreshing(true)
+      setTurning(true)
       timer = window.setTimeout(settle, MAX_SHOWN_MS)
       updates = await load().catch(() => [])
       worked = true
@@ -86,7 +93,7 @@ export const PageRefresh = ({
       className='page-refresh-spinner'>
       <LoaderCircleIcon
         aria-hidden
-        className='size-5 motion-safe:animate-spin'
+        className={cn('size-5', turning && 'motion-safe:animate-spin')}
       />
       <span className='sr-only'>{refreshing ? 'Refreshing' : ''}</span>
     </output>,
