@@ -1,5 +1,6 @@
 import './polyfills'
 import './lib/early-errors'
+import './lib/home-pictures'
 import ReactDOM from 'react-dom/client'
 
 import App from './app'

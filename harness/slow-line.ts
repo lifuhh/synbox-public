@@ -12,7 +12,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+
+import type { Page, Request } from 'playwright'
 
 import { buildRef, buildWorkingTree } from './bench/build'
 import { closeBrowsers, open } from './bench/engines/browser'
@@ -25,6 +28,7 @@ import type { Surface } from './bench/types'
 
 const LANES = 4
 const PICTURE_MS = 45_000
+const ANSWER_MS = 5000
 // What the first screen still asks for once its largest picture is in
 const AFTER_MS = 1000
 // The lists are shuffled by Math.random. It answers one of these, the same on every side, so that both time the same
@@ -115,6 +119,29 @@ const SURFACES: Record<Engine, Surface> = {
   webkit: { engine: 'webkit', kind: 'phone', orientation: 'portrait' },
 }
 
+/** What a load whose picture never came was doing: its pictures, what was asked for and what was still open */
+const stateOf = async (page: Page, waiting: string[], asked: string[]) => {
+  const pictures = await Promise.race([
+    page
+      .evaluate(() =>
+        [...document.images].map(
+          (image) =>
+            `${image.fetchPriority} ${image.complete ? `in, ${image.naturalWidth}px` : 'not in'} ${image.src}`
+        )
+      )
+      .catch((error: unknown) => [String(error)]),
+    // A page that hangs answers nothing
+    setTimeout(ANSWER_MS, ['the page does not answer']),
+  ])
+  return Object.entries({
+    'asked for': asked,
+    pictures,
+    'still open': waiting,
+  })
+    .map(([name, list]) => [`  ${name}:`, ...list].join('\n    '))
+    .join('\n')
+}
+
 const load = async (
   server: BenchServer,
   engine: Engine,
@@ -127,17 +154,36 @@ const load = async (
     proxy: { server: line.server },
     serviceWorkers: 'block',
   })
+  const asked: string[] = []
+  const waiting = new Map<Request, string>()
+  const begun = performance.now()
+  page.on('request', (request) => {
+    const at = Math.round(performance.now() - begun)
+    asked.push(`${at} ms ${request.url()}`)
+    waiting.set(request, request.url())
+  })
+  page.on('requestfinished', (request) => {
+    waiting.delete(request)
+  })
+  page.on('requestfailed', (request) => {
+    waiting.delete(request)
+  })
   try {
     // A routed context has no browser cache. The line refuses what the routes would have answered
     await context.unrouteAll()
     await page.addInitScript(watch, { picture: flags.picture, random })
     const { port } = new URL(server.origin)
     await page.goto(`http://${SITE_HOST}:${port}/`, { waitUntil: 'commit' })
-    await page.waitForFunction(
-      () => window.__picture !== undefined,
-      undefined,
-      { polling: 100, timeout: PICTURE_MS }
-    )
+    await page
+      .waitForFunction(() => window.__picture !== undefined, undefined, {
+        polling: 100,
+        timeout: PICTURE_MS,
+      })
+      .catch(async () => {
+        throw new Error(
+          `the picture was not in after ${PICTURE_MS / 1000} s\n${await stateOf(page, [...waiting.values()], asked)}`
+        )
+      })
     await page.waitForTimeout(AFTER_MS)
     const times = await page.evaluate(() => {
       const { at = 0, url = '' } = window.__picture ?? {}
@@ -209,20 +255,21 @@ await Promise.all(
   Array.from({ length: LANES }, async () => {
     for (const { engine, round } of left) {
       // The sides take turns to begin, each for one round of every shuffle
-      const first = (round + Math.floor(round / SHUFFLES.length)) % sides.length
+      const first = Math.floor(round / SHUFFLES.length) % sides.length
       for (const { name, server } of [
         ...sides.slice(first),
         ...sides.slice(0, first),
       ]) {
+        const random = SHUFFLES[round % SHUFFLES.length]
         try {
-          const random = SHUFFLES[round % SHUFFLES.length]
           // oxlint-disable-next-line no-await-in-loop -- a lane's loads run one after another
           const one = await load(server, engine, random)
           const key = keyOf(engine, name)
           results.set(key, [...(results.get(key) ?? []), one])
         } catch (error) {
-          const [reason] = String(error).split('\n')
-          console.log(`no sample: ${name} in ${engine}: ${reason}`)
+          console.log(
+            `no sample: ${name} in ${engine}, list order ${random}: ${error instanceof Error ? error.message : String(error)}`
+          )
         }
       }
     }
