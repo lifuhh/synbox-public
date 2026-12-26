@@ -13,6 +13,8 @@
 // Then the tabs themselves, Home scrolled, three times You and back:
 // - lostTaps: You, then Home QUICK_TAP_MS later, as a finger does it (raw touches: Playwright's own tap waits until
 //   the page would take one, which hid that a view transition took none), doesn't end on Home.
+//   And You tapped as Home appears on Back from a song, twice: the page change still being drawn took that one too.
+//   And You tapped with the Gallery's title behind the tab bar.
 // - tabFreezeMs: the longest the screen went without a frame after a tap on a tab, the median of the three.
 //
 // Each time Home must come back as it was left (lostPlaces, once per time): its own scroll, the charts' and the song in
@@ -46,6 +48,7 @@ const SCROLL_STEP_PX = 60
 /** A quick second tap: a page change was still being drawn */
 const QUICK_TAP_MS = 100
 const TAB_RUNS = 3
+const SONG_RUNS = 2
 
 export const DOCK_NAV_FINDINGS = [
   'movesInChange',
@@ -281,19 +284,21 @@ const lostFocus = async (page: Page): Promise<string | null> =>
     return seen ? null : `a hidden ${active.tagName.toLowerCase()}`
   })
 
+/** Home at its top, its bars back at full size */
+const homeTop = async (page: Page) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('touchstart'))
+    document
+      .querySelector('[data-scroll-top]')
+      ?.scrollTo({ behavior: 'instant', top: 0 })
+  })
+  await page.waitForTimeout(500)
+}
+
 /** From Home: each case of the app answering to a page that was left */
 const wrongPages = async (page: Page, full: number): Promise<string[]> => {
   const wrong: string[] = []
-  const homeAtTop = async () => {
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event('touchstart'))
-      document
-        .querySelector('[data-scroll-top]')
-        ?.scrollTo({ behavior: 'instant', top: 0 })
-    })
-    await page.waitForTimeout(400)
-  }
-  await homeAtTop()
+  await homeTop(page)
   await tapTab(page, '/you')
   await arrive(page, '/you')
   await page.keyboard.press('/')
@@ -329,7 +334,7 @@ const wrongPages = async (page: Page, full: number): Promise<string[]> => {
   }
   await tapTab(page, '/')
   await arrive(page, '/')
-  await homeAtTop()
+  await homeTop(page)
   const field = page
     .locator('[data-page-content] input[data-search-key]')
     .first()
@@ -342,6 +347,77 @@ const wrongPages = async (page: Page, full: number): Promise<string[]> => {
     wrong.push(`a search from Home: focus on ${search}`)
   }
   return wrong
+}
+
+/** You tapped with the Gallery's title scrolled behind the tab bar: whether the title took it */
+const lostToTitle = async (page: Page): Promise<boolean> => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('touchstart'))
+    const box = document.querySelector('[data-scroll-top]')
+    const title = document.querySelector('#gallery-title')
+    const bar = document.querySelector('[data-tab-nav]')
+    if (box === null || title === null || bar === null) {
+      throw new Error('no Gallery title over a tab bar')
+    }
+    // From the top, where the title isn't stuck under the top bar
+    box.scrollTo({ behavior: 'instant', top: 0 })
+    const [from, to] = [title, bar].map((el) => {
+      const { height, top } = el.getBoundingClientRect()
+      return top + height / 2
+    })
+    box.scrollBy({ behavior: 'instant', top: from - to })
+  })
+  await page.waitForTimeout(500)
+  await touchTab(page, '/you')
+  await page.waitForTimeout(1000)
+  const lost = new URL(page.url()).pathname !== '/you'
+  if (!lost) {
+    await tapTab(page, '/')
+    await arrive(page, '/')
+  }
+  return lost
+}
+
+/** Back from a song, You tapped as Home appears: how many of the taps did nothing */
+const lostAfterSong = async (page: Page): Promise<number> => {
+  let lost = 0
+  // Where You is, asked before: a tap that first looks for it can come after the page change on a busy machine
+  const you = await page.locator(`[data-tab-nav] a[href="/you"]`).boundingBox()
+  if (you === null) {
+    throw new Error('no You tab on Home')
+  }
+  /* oxlint-disable eslint/no-await-in-loop -- one song after the other */
+  for (let i = 0; i < SONG_RUNS; i += 1) {
+    await page
+      .locator('[data-bench=charts-row]')
+      .first()
+      .evaluate((row: HTMLElement) => {
+        row.click()
+      })
+    await page.waitForURL('**/v/*')
+    await page.waitForTimeout(1500)
+    await page.evaluate(() => {
+      history.back()
+    })
+    await page.waitForFunction(
+      () =>
+        location.pathname === '/' &&
+        document.querySelector('[data-bench=carousel]')?.checkVisibility() ===
+          true &&
+        document.querySelector('[data-tab-nav] a[href="/you"]') !== null
+    )
+    await page.touchscreen.tap(you.x + you.width / 2, you.y + you.height / 2)
+    await page.waitForTimeout(1200)
+    if (new URL(page.url()).pathname !== '/you') {
+      lost += 1
+      await tapTab(page, '/you')
+    }
+    await arrive(page, '/you')
+    await tapTab(page, '/')
+    await arrive(page, '/')
+  }
+  /* oxlint-enable eslint/no-await-in-loop */
+  return lost
 }
 
 /** The tabs under a finger: whether a quick second tap counts, and how long each change holds the screen */
@@ -432,6 +508,9 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
       page,
       full
     )
+    const toTitle = await lostToTitle(page)
+    await homeTop(page)
+    const afterSong = await lostAfterSong(page)
     const wrong = await wrongPages(page, full)
 
     writeFileSync(
@@ -448,8 +527,16 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
         notes.push(`${name}: ${rule}: ${note}`)
       }
     }
+    values.lostTaps = lostTaps + afterSong + Number(toTitle)
+    if (toTitle) {
+      notes.push("lostTaps: You tapped over the Gallery's title did nothing")
+    }
+    if (afterSong > 0) {
+      notes.push(
+        `lostTaps: You tapped as Home appeared, Back from a song, did nothing ${afterSong} of ${SONG_RUNS} times`
+      )
+    }
     if (lostTaps > 0) {
-      values.lostTaps = lostTaps
       notes.push(
         `lostTaps: Home tapped ${QUICK_TAP_MS}ms after You did nothing, ${lostTaps} of ${TAB_RUNS} times`
       )
