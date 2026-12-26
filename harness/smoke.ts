@@ -107,7 +107,7 @@ interface CspViolation {
 }
 
 interface FlowResult {
-  flow: FlowName | 'security-headers'
+  flow: FlowName | 'served-pages'
   view: string
   pass: boolean
   evidence: string
@@ -1172,49 +1172,134 @@ const headerHolds = (name: string, want: string, got: string | null) => {
   return want.split(';').every((d) => directives.has(d.trim()))
 }
 
-// Keeps a page out of search results: right on a personal page, the end of the site's listing on Home
-const NOINDEX = /<meta\s+name="robots"\s+content="noindex"/u
+// Who asks for a page. A browser says how it asks (Sec-Fetch-Mode), and so does Google, which drives one; WhatsApp's
+// preview doesn't (netlify.toml › edge_functions)
+const ASKERS = {
+  Google: {
+    'Sec-Fetch-Mode': 'navigate',
+    'User-Agent':
+      'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Googlebot/2.1; +http://www.google.com/bot.html) Chrome/140.0.0.0 Safari/537.36',
+  },
+  WhatsApp: { 'User-Agent': 'WhatsApp/2.22.19.78 I' },
+  'a browser': {
+    'Sec-Fetch-Mode': 'navigate',
+    'User-Agent':
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+  },
+}
+type Asker = keyof typeof ASKERS
 
-const securityHeaders = async (
+const headOf = (html: string) => ({
+  address: /<link\s+rel="canonical"\s+href="(?<it>[^"]*)"/u.exec(html)?.groups
+    ?.it,
+  hidden: /<meta\s+name="robots"\s+content="noindex"/u.test(html),
+  picture: /<meta\s+property="og:image"\s+content="(?<it>[^"]*)"/u.exec(html)
+    ?.groups?.it,
+  title: /<title>(?<it>[^<]*)</u.exec(html)?.groups?.it ?? '',
+})
+
+const askAs = async (url: string, asker: Asker) => {
+  const response = await fetch(url, {
+    headers: ASKERS[asker],
+    redirect: 'manual',
+    signal: AbortSignal.timeout(20_000),
+  })
+  return { head: headOf(await response.text()), headers: response.headers }
+}
+
+/** What a crawler's copy of a page lacks; [] when it says what the page is */
+const crawlerLacks = (
+  address: string,
+  head: ReturnType<typeof headOf>
+): string[] => {
+  if (address === '/library') {
+    return head.hidden ? [] : ['noindex']
+  }
+  return [
+    head.address === `https://synbox.io${address}` ? null : 'its address',
+    head.title.endsWith(' · Synbox Karaoke') ? null : "the song's title",
+    head.picture === undefined ? 'a picture' : null,
+    head.hidden ? 'a place in search results (it is noindex)' : null,
+  ].filter((lack) => lack !== null)
+}
+
+/**
+ * The pages as they are served, before any script runs. Every answer carries the security headers, from netlify.toml or from
+ * the page-head Edge Function. A browser gets index.html as built; a crawler gets the song's title, picture and address
+ */
+const servedPages = async (
   origin: string,
   picks: Picks
 ): Promise<FlowResult> => {
   const started = Date.now()
-  // Home and its files get netlify.toml's headers; every other page gets them from the page-head Edge Function
-  const song =
-    typeof picks.library === 'string' ? null : `/v/${picks.library.id}`
-  const paths = ['/', '/?x=1', song, '/library'].filter((p) => p !== null)
-  const missing: string[] = []
-  for (const p of paths) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- a few pages, one after the other
-    const response = await fetch(`${origin}${p}`, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(20_000),
-    })
-    // oxlint-disable-next-line eslint/no-await-in-loop -- as above
-    const hidden = NOINDEX.test(await response.text())
-    if (hidden !== (p === '/library')) {
-      missing.push(`${p} ${hidden ? 'is' : 'is not'} noindex`)
-    }
+  const wrong: string[] = []
+  const again: string[] = []
+  // Told, not judged: only the live site can show whether Netlify passes netlify.toml's noindex on. It sets this header itself
+  // on a preview, and its local runtime matches header rules against the file served, not the address asked for
+  let header = 'none'
+  const ask = async (address: string, asker: Asker) => {
+    const answer = await askAs(`${origin}${address}`, asker)
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-      const got = response.headers.get(name)
+      const got = answer.headers.get(name)
       if (!headerHolds(name, value, got)) {
-        missing.push(`${p} ${name}: ${got === null ? 'missing' : 'differs'}`)
+        wrong.push(
+          `${address} for ${asker}, ${name}: ${got === null ? 'missing' : 'differs'}`
+        )
       }
     }
+    return answer
   }
-  const pass = missing.length === 0 && song !== null
-  let evidence = `${Object.keys(SECURITY_HEADERS).length} headers as netlify/security-headers.ts sets them on ${paths.join(', ')}; only /library is noindex`
-  if (missing.length > 0) {
-    evidence = missing.join('; ')
+  const song =
+    typeof picks.library === 'string' ? null : `/v/${picks.library.id}`
+  const { head: built } = await ask('/', 'a browser')
+  const people = ['/?x=1', song, '/library'].filter((p) => p !== null)
+  const crawled = [song, '/library'].filter((p) => p !== null)
+  await Promise.all([
+    ...people.map(async (address) => {
+      const { head, headers } = await ask(address, 'a browser')
+      if (
+        head.title !== built.title ||
+        head.address !== undefined ||
+        head.hidden
+      ) {
+        wrong.push(`${address} for a browser is not the page as built`)
+      }
+      if (address === '/library') {
+        header = headers.get('x-robots-tag') ?? 'none'
+      }
+    }),
+    ...crawled.flatMap((address) =>
+      (['Google', 'WhatsApp'] as const).map(async (asker) => {
+        const lacking = async () => {
+          const { head } = await ask(address, asker)
+          return crawlerLacks(address, head)
+        }
+        let lacks = await lacking()
+        if (lacks.length > 0) {
+          // The song's details come from a function that may still be starting: once more, as a crawler comes back
+          again.push(`${address} for ${asker}`)
+          lacks = await lacking()
+        }
+        if (lacks.length > 0) {
+          wrong.push(`${address} for ${asker} lacks ${lacks.join(', ')}`)
+        }
+      })
+    ),
+  ])
+  let evidence = `${Object.keys(SECURITY_HEADERS).length} headers as netlify/security-headers.ts sets them on every answer; a browser gets /, ${people.join(', ')} as built; Google and WhatsApp get ${song}'s title, picture and address, and /library as noindex${again.length > 0 ? ` (asked twice: ${again.join(', ')})` : ''}; /library's X-Robots-Tag for a browser: ${header}`
+  if (built.hidden) {
+    wrong.push('/ is noindex')
+  }
+  if (wrong.length > 0) {
+    evidence = wrong.join('; ')
   } else if (song === null) {
     evidence = 'precondition: no library song for /v/<id>'
   }
   return {
     evidence,
-    flow: 'security-headers',
+    flow: 'served-pages',
     ms: Date.now() - started,
-    pass,
+    pass: wrong.length === 0 && song !== null,
     view: 'http',
   }
 }
@@ -1355,26 +1440,25 @@ export const smoke = async (
         return results
       })
     )
-    const results = [...perView.flat(), await securityHeaders(origin, picks)]
+    const results = [...perView.flat(), await servedPages(origin, picks)]
     const unexpected = log.writes.filter((w) => !w.expected)
-    const lines = [
-      ...FLOWS.map((f) => f.name),
-      'security-headers' as const,
-    ].map((name) => {
-      const runs = results.filter((r) => r.flow === name)
-      const pass = runs.every((r) => r.pass)
-      const detail = runs
-        .map((r) =>
-          r.view === 'http'
-            ? r.evidence
-            : `${r.view}: ${r.pass ? '' : 'FAIL '}${r.evidence}${r.retried === undefined ? '' : ' (retried after this machine lost its connection)'}`
-        )
-        .join(' | ')
-      return {
-        line: `${pass ? 'PASS' : 'FAIL'}  ${name.padEnd(16)} ${detail}`,
-        pass,
+    const lines = [...FLOWS.map((f) => f.name), 'served-pages' as const].map(
+      (name) => {
+        const runs = results.filter((r) => r.flow === name)
+        const pass = runs.every((r) => r.pass)
+        const detail = runs
+          .map((r) =>
+            r.view === 'http'
+              ? r.evidence
+              : `${r.view}: ${r.pass ? '' : 'FAIL '}${r.evidence}${r.retried === undefined ? '' : ' (retried after this machine lost its connection)'}`
+          )
+          .join(' | ')
+        return {
+          line: `${pass ? 'PASS' : 'FAIL'}  ${name.padEnd(16)} ${detail}`,
+          pass,
+        }
       }
-    })
+    )
     const csp = {
       line: `${log.csp.length === 0 ? 'PASS' : 'FAIL'}  ${'csp'.padEnd(16)} ${log.csp.length} violations across ${results.length - 1} flow runs in ${ALL_VIEWS.length} views${log.csp.length > 0 ? `: ${log.csp[0].view} ${log.csp[0].flow} ${log.csp[0].what}` : ''}`,
       pass: log.csp.length === 0,
