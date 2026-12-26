@@ -7,7 +7,7 @@
     "theater-motion": "0 again since 2026-10-27 (fix/theater-song-row: the song's title, channel line and action row slide as their own parts). Before: teleports 6 on 2026-10-27 (chore/eval-theater-song-row): the audit now also follows the song's title, channel line and action row, which Theater Mode's transition draws in two places at once (cross-faded inside the song's snapshot, 16-24px apart), each way; fix/theater-song-row moves them as their own parts and sets it back to 0. Before: 0 since 2026-10-27 (feat/watch-theater-tooltips: Theater Mode moves as one view transition). Before it, 16 teleports and 2 detachments, the snap (chore/eval-theater-motion). Never raised to let a jump through: fix the motion (src/components/watch/theater-transition.ts).",
     "account-state-*": "signedOutPages 3, lostSongs 1 and lostChanges 1 on 2026-12-26 (chore/account-state-audit), staging's own: a failed sign-in check draws a guest, and an expired session empties the library and its unsent changes. fix/account-state sets them to 0. Not to be raised.",
     "dock-nav": "lostTaps 3 and tabFreezeMs 400 on 2026-12-26 (chore/tab-freeze-audit), staging's own: a view transition took no taps, and Home was built anew on every tap. fix/home-tab-freeze sets them to 0 and 100.",
-    "mini-bar": "endsNotOne 1, stallsLeft 4 and pauseOverSilence 1 on 2026-12-26 (chore/playback-session-audits), staging's own: the mini bar has its own next-song rule and no stall recovery. The playback session's PRs bring each to 0.",
+    "mini-bar": "endsNotOne 1, stallsLeft 4 and pauseOverSilence 1 on 2026-12-26 (chore/playback-session-audits), staging's own: the mini bar had its own next-song rule and no stall recovery. endsNotOne 0 since the same day (fix/one-next-song); the playback session brings the others to 0.",
     "lyric-shift-*": "0 from the start (owner, 2026-10-25: a Two Lines line change moves as little as it can). Not to be raised to let a shift through: fix the layout (src/components/player-stage/stage-lyrics.tsx › TwoRows, two-line-layout.ts).",
     "drag-lyrics-size-*": "0 since 2026-10-27 (fix/size-drag-fit). chore/drag-perf-audit (#600) landed with web at 1 because staging 683e1359 re-fit the whole song on every step of the Lyrics Size slider with Karaoke Style on and the translation shown (47ms blocked a move, 55 frames over 50ms; main 3.5ms, 0). Not to be raised: fix the drag (src/components/player-stage/stage-lyrics.tsx › fitSong).",
     "row-swap-*": "0 from the start (2026-11-26): the swap between the rail's Translations and Romaji buttons is a plain display change. The two rows and the two buttons trade places; the lyrics' block, the fill and every other button stay as they are, nothing jumps, and Reduce Motion is honoured. Not to be raised: fix the swap (src/components/lyrics-display/row-swap.tsx, src/components/player-stage/stage-lyrics.tsx › LineRows, src/globals.css › .player-lyrics-overlay [data-row]).",
@@ -37,7 +37,6 @@
     "tabFreezeMs": 400
   },
   "mini-bar": {
-    "endsNotOne": 1,
     "stallsLeft": 4,
     "pauseOverSilence": 1
   },

@@ -46,17 +46,10 @@ import { useViewportContain } from '@/hooks/use-viewport-contain'
 import { useAccess } from '@/lib/auth'
 import { useSongPresence } from '@/lib/library/presence'
 import type { SongPresence } from '@/lib/library/presence'
-import { historyAtom } from '@/lib/library/store'
 import type { ListSong } from '@/lib/listening/model'
+import { followSong, leftSong, previousSong } from '@/lib/listening/model'
+import { useNextSong } from '@/lib/listening/next-song'
 import {
-  followSong,
-  leftSong,
-  nextSong,
-  previousSong,
-} from '@/lib/listening/model'
-import { useNextList } from '@/lib/listening/recommendations'
-import {
-  autoplayAtom,
   contextAtom,
   openedBy,
   playedAtom,
@@ -169,37 +162,27 @@ const useTheater = (surface: 'stage' | 'watch', wide: boolean) => {
   return { layout, toggleTheater }
 }
 
-// The songs either side of this one (model › nextSong, previousSong): what plays when it ends (the queue's next
-// song, else the playlist's, else with autoplay on a recommendation not played lately), what Next plays (the
-// same, autoplay or not) and what Previous goes back to. Undefined where there is none
+// The songs either side of this one: what plays when it ends and what Next plays (next-song.ts), and what Previous
+// goes back to (model › previousSong). Undefined where there is none
 const useSongSteps = (videoId: string) => {
   const navigate = useNavigate()
   const [queue, setQueue] = useAtom(queueAtom)
   const [context, setContext] = useAtom(contextAtom)
   const [played, setPlayed] = useAtom(playedAtom)
-  const autoplay = useAtomValue(autoplayAtom)
-  const history = useAtomValue(historyAtom)
   const current = useAtomValue(currentVideoAtom)
-  const { all, songs } = useNextList(videoId)
-  const recent = history.slice(0, 20).map((item) => item.videoId)
+  const stepFrom = useNextSong(videoId)
   const open = (song: ListSong, by?: OpenedBy) => {
     void navigate(songPath(song.videoId), {
       state: songState(song.videoId, by),
     })
   }
   const forward = (pressed: boolean) => {
-    const state = { autoplay, context, queue }
-    // A chip whose songs were all played lately hands over to the whole list rather than stopping
-    const next =
-      nextSong(state, videoId, songs, recent, pressed) ??
-      nextSong(state, videoId, all, recent, pressed)
-    return next === null
+    const step = stepFrom(pressed)
+    return step === null
       ? undefined
       : () => {
-          setQueue(next.queue)
-          setContext(next.context)
-          // A song from the queue leaves the playlist waiting; the playlist's own is in it
-          open(next.song, next.context === context ? 'queued' : undefined)
+          step.take()
+          open(step.song, step.by)
         }
   }
   const back =

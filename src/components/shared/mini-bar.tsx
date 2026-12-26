@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useSetAtom } from 'jotai'
 import {
   startTransition,
   useEffect,
@@ -20,15 +20,12 @@ import {
 import { DEFAULT_YOUTUBE_QUIRKS } from '@/components/player-stage/youtube-quirks'
 import { playerVolumeAtom } from '@/context/atoms'
 import { useSongPresence } from '@/lib/library/presence'
-import { addToHistoryAtom, historyAtom } from '@/lib/library/store'
+import { addToHistoryAtom } from '@/lib/library/store'
 import type { ListSong } from '@/lib/listening/model'
-import { followSong, leftSong, nextSong } from '@/lib/listening/model'
-import { useNextList } from '@/lib/listening/recommendations'
+import { leftSong } from '@/lib/listening/model'
+import { useNextSong } from '@/lib/listening/next-song'
 import {
-  autoplayAtom,
-  contextAtom,
   playedAtom,
-  queueAtom,
   resumeSongAtom,
   songPath,
   songState,
@@ -48,37 +45,6 @@ const WIDE = '(min-width: 1000px)'
 
 // How long YouTube takes to report an unmute it was asked for
 const MUTE_READ_BACK_MS = 500
-
-// What plays after `song` ends here, as the player page would (model › nextSong): the queue, the playlist, then
-// with autoplay a recommendation. Applies the step and returns the song, or null when nothing is next
-const useAdvance = (song: ListSong) => {
-  const [queue, setQueue] = useAtom(queueAtom)
-  const [context, setContext] = useAtom(contextAtom)
-  const setPlayed = useSetAtom(playedAtom)
-  const autoplay = useAtomValue(autoplayAtom)
-  const history = useAtomValue(historyAtom)
-  const { songs } = useNextList(song.videoId)
-  return function advance() {
-    const recent = history.slice(0, 20).map((item) => item.videoId)
-    const next = nextSong(
-      { autoplay, context, queue },
-      song.videoId,
-      songs,
-      recent,
-      false
-    )
-    if (next === null) {
-      return null
-    }
-    setQueue(next.queue)
-    // As the player page's own step: a song of the playlist keeps it, any other ends it (model › followSong)
-    setContext(
-      followSong(next.context, next.song.videoId, next.context === context)
-    )
-    setPlayed((played) => leftSong(played, song))
-    return next.song
-  }
-}
 
 // A song started here, not on its page, is a listen and goes in the history as the page would have done
 const useListenHere = (song: ListSong, startedHere: boolean) => {
@@ -196,21 +162,24 @@ const MiniPlayer = ({
     }
   }, [])
 
-  const advance = useAdvance(song)
+  const stepFrom = useNextSong(song.videoId)
+  const setPlayed = useSetAtom(playedAtom)
   const repeat = useRepeat(song.videoId)
   useListenHere(song, startedHere)
   // The song is over (YouTube's end, or the guard's stop just before it): the next one plays here, if any
   const stoppedByGuard = useRef(false)
   const finish = () => {
-    const next = advance()
-    if (next === null) {
+    const step = stepFrom(false)
+    if (step === null) {
       setPhase('ended')
       return
     }
-    setSong(next)
+    step.take()
+    setPlayed((played) => leftSong(played, song))
+    setSong(step.song)
     setStartedHere(true)
     playWhenCued.current = true
-    loadSong(next.videoId)
+    loadSong(step.song.videoId)
   }
   const latest = useRef({ finish, repeat })
   useLayoutEffect(() => {
