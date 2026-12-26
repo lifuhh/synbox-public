@@ -17,9 +17,9 @@
 //   end, every frame, never a path of its own.
 // - frame: from the morph's first hand-over to its last, no frame takes the page over DROP_MS of main-thread work:
 //   two frames' budget, so it drops at least one whatever else runs. In Chromium the work is the main thread's own
-//   processor time (engines/thread-clock.ts). A slow core does SLOW_LEAST to SLOW_MOST of a fast one's work in the same
-//   time, by the kind of work: over DROP_MS at the least, the frame is dropped; over it only at the most, nobody can
-//   say, and the pass runs again as for a stall. A frame late by the clock on the wall for less work than that waited
+//   processor time (engines/thread-clock.ts). A slow core does a quarter to four fifths of a fast one's work in the
+//   same time (`workRange`): over DROP_MS at the least, the frame is dropped; over it only at the most, nobody can say,
+//   and the pass runs again as for a stall. A frame late by the clock on the wall for less work than that waited
 //   for the machine (`waited`, reported). WebKit has no trace to name its main thread, so its frames are read by the
 //   clock, from the frame's start to its layout. Frames over FRAME_MS by that clock (`slow`) and gaps between frames
 //   over FRAME_MS (`late`) are reported, not judged: a headless frame clock is uneven (8% of idle frames on desktop
@@ -55,7 +55,12 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 
 import { open } from '../engines/browser'
-import { mainThreadOf, watchThread, workBetween } from '../engines/thread-clock'
+import {
+  mainThreadOf,
+  watchThread,
+  workBetween,
+  workRange,
+} from '../engines/thread-clock'
 import type { ThreadClock, ThreadSample } from '../engines/thread-clock'
 import type { BenchContext, Sample, Surface } from '../types'
 import { LAYOUT_PAGES } from './layout'
@@ -78,10 +83,6 @@ const STALL_MS = 50
 const STALL_FACTOR = 3
 /** Times each speed's passes run again while a stall hid a jump in one of them */
 export const REDOS = 2
-/** What a ms on a slow core is worth of one on a fast core (Apple M3 Pro, 2026-12-26): Home's own frames ran 3.0
- * million instructions a ms there against 11.5, 0.26; plain arithmetic, which waits for no memory, 0.65 to 0.78 */
-const SLOW_LEAST = 0.25
-const SLOW_MOST = 0.8
 /** The page's own start-up work begins no sooner than this after it began to load, and is over once this long passes
  * with nothing arriving: the app looks twice, half a second apart, before it starts */
 const START_UP_MS = 4000
@@ -1015,10 +1016,7 @@ const costOf = ({
   verdict: 'dropped' | 'fine' | 'unsure' | 'waited'
   range: string
 } => {
-  const at = (slow: number) =>
-    cores === undefined ? work : Math.min(work, cores.fast + cores.slow * slow)
-  const least = at(SLOW_LEAST)
-  const most = at(SLOW_MOST)
+  const { least, most } = workRange(cores, work)
   const range =
     most - least < 1
       ? `${least.toFixed(1)}ms`
