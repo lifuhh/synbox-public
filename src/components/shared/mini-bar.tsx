@@ -26,10 +26,7 @@ import {
   usePlayerVolume,
   useSurface,
 } from '@/components/player-stage/use-playback'
-import {
-  floatEngine,
-  glideEngine,
-} from '@/components/player-stage/youtube-engine'
+import { floatEngine, glideEngine } from '@/components/player-stage/video-layer'
 import { useSongPresence } from '@/lib/library/presence'
 import { addToHistoryAtom } from '@/lib/library/store'
 import type { ListSong } from '@/lib/listening/model'
@@ -109,7 +106,7 @@ const scaleOf = (value: string | null | undefined) => {
 
 // The bar zooms with the tabs when the top bar's state flips: the whole dock scales, as one CSS transition
 // (globals.css). The video, laid over the thumbnail from outside the dock, glides along with the same timing
-// (youtube-engine › glideEngine), to where the thumbnail ends: the zoom about the dock's origin, applied to where it
+// (video-layer › glideEngine), to where the thumbnail ends: the zoom about the dock's origin, applied to where it
 // is now. Read on the flip itself, the style flushed so the transition exists
 const followZoom = (thumb: HTMLElement, dock: HTMLElement) => {
   const observer = new MutationObserver(() => {
@@ -163,7 +160,7 @@ const floatThumb = (el: HTMLElement, restoring: RefObject<boolean>) => {
 }
 
 // The installed app's mini player, above the tabs: the song left on the player page goes on here. Its picture is
-// the video itself while it plays (the one YouTube player, laid over it: youtube-engine), the still thumbnail
+// the video itself while it plays (the one YouTube player, laid over it: video-layer), the still thumbnail
 // otherwise, since a paused embed draws YouTube's own overlays. A line along its foot is the song's progress.
 // Tapping it goes back to the player, the song going on where it is; when it ends, the next one plays here. The song
 // itself is the playback session's (player-stage/playback-session.ts)

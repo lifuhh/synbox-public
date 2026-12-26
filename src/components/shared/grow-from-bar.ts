@@ -1,8 +1,8 @@
 import {
   growEngine,
   predictedStage,
-} from '@/components/player-stage/youtube-engine'
-import type { ScreenBox } from '@/components/player-stage/youtube-engine'
+} from '@/components/player-stage/video-layer'
+import type { ScreenBox } from '@/components/player-stage/video-layer'
 import { GROW_MS, runGrow } from '@/lib/grow'
 import { reducedMotion } from '@/lib/reduced-motion'
 

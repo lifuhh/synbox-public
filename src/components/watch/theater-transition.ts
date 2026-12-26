@@ -1,6 +1,6 @@
 import { flushSync } from 'react-dom'
 
-import { placeEngineNow } from '@/components/player-stage/youtube-engine'
+import { placeEngineNow } from '@/components/player-stage/video-layer'
 import { reducedMotion } from '@/lib/reduced-motion'
 
 // Theater Mode in and out on the wide watch page, as one view transition: the browser snapshots each moving part of

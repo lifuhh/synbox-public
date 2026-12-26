@@ -9,8 +9,8 @@ import {
   growEngine,
   stopFlight,
   whenPlaced,
-} from '@/components/player-stage/youtube-engine'
-import type { ScreenBox } from '@/components/player-stage/youtube-engine'
+} from '@/components/player-stage/video-layer'
+import type { ScreenBox } from '@/components/player-stage/video-layer'
 import { releaseGrowPage, takeGrow } from '@/components/shared/grow-from-bar'
 import { THUMB_RADIUS_PX } from '@/components/shared/mini-bar-view'
 import { historyIdx, returnTab } from '@/components/shared/tab-bar'
