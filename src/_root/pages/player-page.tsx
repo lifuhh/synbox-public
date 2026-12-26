@@ -53,6 +53,7 @@ import {
   songState,
 } from '@/lib/listening/store'
 import type { OpenedBy } from '@/lib/listening/store'
+import { loadLatinLyricsFont } from '@/lib/lyrics-font'
 import { decodeSharedStyle } from '@/lib/lyrics-style'
 import { countListen } from '@/lib/song-stats'
 import { handleVideoRoute } from '@/utils/route-handler.ts'
@@ -324,6 +325,14 @@ const PlayerPage = () => {
   )
   const wide = useMediaQuery('(min-width: 1000px)')
   const { layout, toggleTheater } = useTheater(surface, wide)
+  const lyricsOver = surface === 'stage' || wide
+  // A layout effect, so the file is asked for ahead of what the page's effects ask for: on poor 3G it came too late
+  // from an effect in 6 of 20 visits. Not sooner, beside this page's code: the lyrics then came later
+  useLayoutEffect(() => {
+    if (lyricsOver) {
+      void loadLatinLyricsFont()
+    }
+  }, [lyricsOver])
   const steps = useSongSteps(videoId)
 
   if (error !== null) {
@@ -375,11 +384,7 @@ const PlayerPage = () => {
               onEnded={steps.handleEnded}
               onPrevious={steps.handlePrevious}
               onNext={steps.handleNext}
-              renderLyrics={stageLyrics(
-                surface === 'stage' || wide,
-                stageId,
-                previewVersion
-              )}
+              renderLyrics={stageLyrics(lyricsOver, stageId, previewVersion)}
             />
           )
         }
