@@ -14,6 +14,7 @@
     "lyric-place-*": "0 since 2026-12-26 (fix/lyric-place-kept: only the listener's own move writes the saved place). chore/lyric-place-audit landed with staging's own counts, as the stage saved what each screen could fit. translationLost 4 (web) and 2 (pwa-landscape) and floorDetours 1 are staging's own on 2026-12-26 (chore/lyric-place-translation): places worked out before the rows have their new size. fix/translation-place sets them to 0. Not to be raised: fix the place (src/components/player-stage/stage-lyrics.tsx › useTranslationDock).",
     "open-song-pwa-portrait": "rowsEarly 3 (every card tried), rowsBlink 2 and growsAgain 2 on 2026-12-26 (chore/moving-row-tap-audit), staging's own: opened from a card, the rows under a song were built with the rest of its page, and a turn upright and the end of Full Screen each built them again and, on a song opened from the mini bar, played its opening again. perf/song-rows-after-opening sets all three to 0. The times are reported, never judged. Not to be raised.",
     "row-tap-*": "0 since 2026-12-26 (fix/moving-row-tap: only a press that caught a flick or a swipe swallows its tap). Before: tapsLost 4 (web) and 3 (pwa-portrait) on the same day (chore/moving-row-tap-audit), every tap tried. Not to be raised.",
+    "song-open-*": "Staging's own numbers on 2026-12-26 (chore/first-song-audit): the installed app upright, the first song from Home and a cold load draw the video at 103px under the top bar, then at 47px without it (stageMovePx 56, barFlips 1 each); on its side the bar shows over the placeholder, then goes (barFlips 1 each); on the website and in iPhone Safari the bar's search and account button are gone over the placeholder, then back (barFlips 1 each). fix/first-song-in-place sets them to 0. Not to be raised.",
     "lyric-shift-*": "0 from the start (owner, 2026-10-25: a Two Lines line change moves as little as it can). Not to be raised to let a shift through: fix the layout (src/components/player-stage/stage-lyrics.tsx › TwoRows, two-line-layout.ts).",
     "drag-lyrics-size-*": "0 since 2026-10-27 (fix/size-drag-fit). chore/drag-perf-audit (#600) landed with web at 1 because staging 683e1359 re-fit the whole song on every step of the Lyrics Size slider with Karaoke Style on and the translation shown (47ms blocked a move, 55 frames over 50ms; main 3.5ms, 0). Not to be raised: fix the drag (src/components/player-stage/stage-lyrics.tsx › fitSong).",
     "row-swap-*": "0 from the start (2026-11-26): the swap between the rail's Translations and Romaji buttons is a plain display change. The two rows and the two buttons trade places; the lyrics' block, the fill and every other button stay as they are, nothing jumps, and Reduce Motion is honoured. Not to be raised: fix the swap (src/components/lyrics-display/row-swap.tsx, src/components/player-stage/stage-lyrics.tsx › LineRows, src/globals.css › .player-lyrics-overlay [data-row]).",
@@ -27,6 +28,19 @@
     "initialJsKB": 357,
     "cssKB": 25.3,
     "allJsKB": 467
+  },
+  "song-open-web": {
+    "barFlips": 2
+  },
+  "song-open-safari-portrait": {
+    "barFlips": 2
+  },
+  "song-open-pwa-portrait": {
+    "stageMovePx": 56,
+    "barFlips": 2
+  },
+  "song-open-pwa-landscape": {
+    "barFlips": 2
   },
   "dock-nav": {
     "lostTaps": 6,
