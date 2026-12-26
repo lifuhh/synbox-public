@@ -24,6 +24,8 @@
 // answer to the page on screen, never to the one that was left, which an app that keeps a page behind another gets wrong:
 // - You tapped while Home still glides down: the bars are back, and stay.
 // - "/" pressed on You, which has no field: focus goes nowhere off screen.
+// - Home tapped at its top, which refreshes it, then You: Home's spinner goes with Home.
+// - A song opened from Home scrolled past its field, Back, Home scrolled to its top: the field shows.
 // - Words typed in Home's field, then Enter: focus is on the Search page.
 //
 // Rules on widths only, none on how far a frame moves, so a late frame on a loaded machine never fails them. A bar
@@ -295,6 +297,61 @@ const homeTop = async (page: Page) => {
   await page.waitForTimeout(500)
 }
 
+/** How much of an element shows, with every box around it: 0 when it is not there */
+const opacityOf = async (page: Page, selector: string): Promise<number> =>
+  await page.evaluate((at) => {
+    let el = document.querySelector(at)
+    let shown = el?.checkVisibility() === true ? 1 : 0
+    while (el !== null) {
+      shown *= Number(getComputedStyle(el).opacity)
+      el = el.parentElement
+    }
+    return shown
+  }, selector)
+
+/** From Home at its top: Home tapped, which refreshes it, and You while the spinner shows. Ends on Home */
+const spinnerLeft = async (page: Page): Promise<boolean> => {
+  await touchTab(page, '/')
+  await page.waitForTimeout(QUICK_TAP_MS)
+  await touchTab(page, '/you')
+  await page.waitForFunction(
+    () =>
+      location.pathname === '/you' &&
+      document.documentElement.dataset.nav === undefined,
+    undefined,
+    { polling: 50 }
+  )
+  await page.waitForTimeout(100)
+  const left = (await opacityOf(page, '.page-refresh-spinner')) > 0
+  await tapTab(page, '/')
+  await arrive(page, '/')
+  return left
+}
+
+/** From Home: how much of its field shows at its top, after a song opened from further down and Back */
+const fieldAfterSong = async (page: Page): Promise<number> => {
+  await page.evaluate(() => {
+    document
+      .querySelector('[data-scroll-top]')
+      ?.scrollTo({ behavior: 'instant', top: 900 })
+  })
+  await page.waitForTimeout(300)
+  await page
+    .locator('[data-bench=charts-row]')
+    .first()
+    .evaluate((row: HTMLElement) => {
+      row.click()
+    })
+  await page.waitForURL('**/v/*')
+  await page.waitForTimeout(1000)
+  await page.evaluate(() => {
+    history.back()
+  })
+  await arrive(page, '/')
+  await homeTop(page)
+  return await opacityOf(page, '[data-page-content] input[data-search-key]')
+}
+
 /** From Home: each case of the app answering to a page that was left */
 const wrongPages = async (page: Page, full: number): Promise<string[]> => {
   const wrong: string[] = []
@@ -335,6 +392,15 @@ const wrongPages = async (page: Page, full: number): Promise<string[]> => {
   await tapTab(page, '/')
   await arrive(page, '/')
   await homeTop(page)
+  if (await spinnerLeft(page)) {
+    wrong.push("You tapped while Home refreshed: Home's spinner stays over it")
+  }
+  const seen = await fieldAfterSong(page)
+  if (seen < 1) {
+    wrong.push(
+      `Home at its top, Back from a song: its field shows at opacity ${seen}`
+    )
+  }
   const field = page
     .locator('[data-page-content] input[data-search-key]')
     .first()
