@@ -383,9 +383,9 @@ export const lyricsCustomHueAtom = lyricsStyleField('customHue')
 export const lyricsAnchorAtom = lyricsStyleField('anchor')
 export const lyricsAnchorPortraitAtom = lyricsStyleField('anchorPortrait')
 export const lyricsTranslationAnchorAtom = lyricsStyleField('translationAnchor')
-// The anchor the docked translation holds the rows up at on this screen, null while it holds them nowhere but their
-// own place: worked out by the stage, never saved
-export const rowsHeldAtAtom = atom<number | null>(null)
+// Reads the anchor the docked translation holds the rows up at on this screen, null while it holds them nowhere but
+// their own place: set by the stage, never saved
+export const rowsHeldAtAtom = atom<{ read: () => number | null } | null>(null)
 export const translationDockedAtom = atom(
   (get) => get(storedTranslationDockedAtom),
   (get, set, docked: boolean) => {
@@ -393,8 +393,8 @@ export const translationDockedAtom = atom(
       return
     }
     // Undocking never moves the rows: where the docked translation held them up is where they stay
-    const held = get(rowsHeldAtAtom)
-    if (!docked && held !== null) {
+    const held = docked ? null : (get(rowsHeldAtAtom)?.read() ?? null)
+    if (held !== null) {
       set(lyricsAnchorAtom, held)
     }
     set(storedTranslationDockedAtom, docked)
