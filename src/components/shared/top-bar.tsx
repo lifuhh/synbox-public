@@ -4,7 +4,7 @@ import { useLocation, useMatch } from 'react-router'
 
 import { playerChromeOpenAtom, playerSurfaceAtom } from '@/context/atoms'
 import { useArmed } from '@/hooks/use-armed'
-import { useMediaQuery } from '@/hooks/use-media-query'
+import { PHONE_ON_ITS_SIDE, useMediaQuery } from '@/hooks/use-media-query'
 import { seenAccount } from '@/lib/account-state'
 import { useAccount } from '@/lib/auth'
 import { navSettled } from '@/lib/nav/app-router'
@@ -173,6 +173,9 @@ const TopBar = () => {
   const onPlayer = useMatch('/v/:videoId') !== null
   const surface = useAtomValue(playerSurfaceAtom)
   const isVideoPlayer = onPlayer && surface !== 'watch'
+  // The full-screen player on a phone on its side has no bar, from its placeholder on (globals.css takes it away only
+  // once the stage is there)
+  const onItsSide = useMediaQuery(PHONE_ON_ITS_SIDE)
   // On the player the buttons show and hide with the rest of its floating UI
   const chromeOpen = useAtomValue(playerChromeOpenAtom)
   const iconsShown = !isVideoPlayer || chromeOpen
@@ -267,6 +270,7 @@ const TopBar = () => {
       ref={header}
       data-topbar
       data-over-stage={isVideoPlayer || undefined}
+      hidden={isVideoPlayer && onItsSide}
       className={cn(
         // Its own stacking layer above the top scrim (z-40), so nothing the scrim masks is ever composited over the
         // logo and buttons

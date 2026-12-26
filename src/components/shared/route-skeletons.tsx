@@ -4,6 +4,7 @@ import { useParams } from 'react-router'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { usePlayerSurface, useWatchMark } from '@/hooks/use-player-surface'
 
 // What a page shows while its code is still on its way (a route's Suspense fallback, app.tsx): the app's frame (top
 // bar, tabs) stays, and only the page's own place holds a placeholder shaped like it, never a blank or a word. Small
@@ -32,8 +33,7 @@ const useDocScroll = (on: boolean) => {
 
 // The player page's frame as it first draws while checking the video (watch-page.tsx › WatchPage with `loading`,
 // player-stage.tsx › StagePlaceholder): the same boxes, picture and spinner, so the page taking over changes nothing.
-// A phone on its side shows the stage alone, as the player does
-const PHONE_ON_ITS_SIDE = '(orientation: landscape) and (max-height: 500px)'
+// Which of the player's two layouts it is comes from the page's own rule (use-player-surface.ts)
 const WIDE = '(min-width: 1000px)'
 
 const StageCoverSkeleton = ({ videoId }: { videoId: string }) => {
@@ -64,9 +64,10 @@ const StageCoverSkeleton = ({ videoId }: { videoId: string }) => {
 export const PlayerSkeleton = () => {
   const { videoId = '' } = useParams()
   useDocScroll(true)
-  const onItsSide = useMediaQuery(PHONE_ON_ITS_SIDE)
+  const surface = usePlayerSurface(true)
+  useWatchMark(surface === 'watch')
   const wide = useMediaQuery(WIDE)
-  if (onItsSide) {
+  if (surface === 'stage') {
     return (
       <div data-route-skeleton='player' aria-busy className='size-full'>
         <StageCoverSkeleton videoId={videoId} />
