@@ -2,9 +2,10 @@
 // previews in Telegram, WhatsApp, Discord, iMessage...) every page would be the home page. This writes each
 // page's own head: a song page gets the song's title, channel and thumbnail and its own canonical address; About,
 // Privacy and Terms get their names; the app's personal pages (library, search, account, admin...) and unknown
-// paths are kept out of search results. The home page is index.html as built. Any failed lookup serves the page
-// without the song's details. Every answer carries the security headers, which netlify.toml's rules don't add to
-// a URL an Edge Function handles.
+// paths are kept out of search results. Any failed lookup serves the page without the song's details. Every answer
+// carries the security headers, which netlify.toml's rules don't add to a URL an Edge Function handles.
+// The home page never comes here (config, below): it is index.html as built, with netlify.toml's headers. After a few
+// quiet minutes a page that does waits over a second for this function to start (measured 2026-12-26).
 
 import { z } from 'zod'
 
@@ -190,9 +191,6 @@ export default async function pageHead(
   request: Request,
   context: { next: () => Promise<Response> }
 ) {
-  if (new URL(request.url).pathname === '/') {
-    return withSecurityHeaders(await context.next())
-  }
   const [page, head] = await Promise.all([context.next(), headFor(request)])
   const isHtml = page.headers.get('content-type')?.includes('text/html')
   if (page.status !== 200 || isHtml !== true) {
@@ -209,8 +207,9 @@ export default async function pageHead(
 }
 
 // Pages only: a file (a path with a dot: sw.js, the manifest, icons, robots.txt, sitemap.xml) keeps the headers
-// netlify.toml gives it, which an Edge Function's answer would lose
+// netlify.toml gives it, which an Edge Function's answer would lose. Not the home page: here it would be marked noindex,
+// which harness/smoke.ts › securityHeaders checks before a release goes live
 export const config = {
-  excludedPath: ['/assets/*', '/api/*', '/*.*'],
+  excludedPath: ['/', '/assets/*', '/api/*', '/*.*'],
   path: '/*',
 }
