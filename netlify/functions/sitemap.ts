@@ -4,7 +4,9 @@
 
 import { z } from 'zod'
 
-const FIXED_PAGES = ['/', '/about', '/privacy', '/terms']
+import { NAMED_PAGES } from '../page-address'
+
+const FIXED_PAGES = ['/', ...Object.keys(NAMED_PAGES)]
 const VIDEO_ID = /^[\w-]{11}$/u
 
 const songList = z.object({

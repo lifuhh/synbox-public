@@ -11,7 +11,7 @@
   },
   "include": [
     "vite.config.ts",
-    "netlify/**/*.ts",
+    "netlify/youtube-proxy.ts",
     "scripts/**/*.ts",
     "dev/**/*.ts"
   ]
