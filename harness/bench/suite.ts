@@ -28,7 +28,9 @@ import { keyboardAudit } from './probes/keyboard'
 import { landscapeParityAudit } from './probes/landscape-parity'
 import { LAYOUT_FINDINGS, layoutAudit, layoutPages } from './probes/layout'
 import type { LayoutPage, OpenedState } from './probes/layout'
+import { lyricBreakAudit } from './probes/lyric-break'
 import { lyricDockAudit } from './probes/lyric-dock'
+import { lyricPlaceAudit } from './probes/lyric-place'
 import { lyricShiftAudit } from './probes/lyric-shift'
 import { lyricUndockAudit } from './probes/lyric-undock'
 import { MINI_BAR_FINDINGS, miniBarAudit } from './probes/mini-bar'
@@ -250,6 +252,40 @@ const lyricDock = (name: string, view: View): Benchmark => ({
   surface: view.surface,
   title: `Karaoke Style's rows and translation in ${name} (${view.label}): the rows' text reaches the top with the translation moved down and with it below them, a translation let go at the foot below the rows neither docks nor rests over them (and doesn't move them when there's room), the rows dropped onto the translation dock, a layout saved overlapped loads usable`,
 })
+
+/**
+ * The lyrics' saved place, which only the listener's own move writes (probes/lyric-place.ts). On desktop and the
+ * installed app on its side: Karaoke Style is off upright
+ */
+const lyricPlace = (name: string, view: View): Benchmark => ({
+  id: `lyric-place-${name}`,
+  metrics: [
+    count('placeWrites'),
+    count('openMoves'),
+    count('placesLost'),
+    count('roundTrips'),
+    count('leftOver'),
+  ],
+  run: lyricPlaceAudit(view.surface),
+  runs: 1,
+  scope: probe('lyric-place', [PLAYER], []),
+  surface: view.surface,
+  title: `The lyrics' saved place in ${name} (${view.label}), Karaoke Style: opening a song or a shared style, a resize or a turn, full screen and the text size write none of it and give the rows back their place, the first frame draws the lyrics where they stay, Translations or Karaoke Style off and on ends on the number it began with, and rows moved onto the translation don't stay over it`,
+})
+
+/**
+ * Karaoke Style's rows through a break in the singing (probes/lyric-break.ts): kept, unseen, so nothing is laid out anew
+ * as it resumes. One view: which elements are kept doesn't depend on the engine
+ */
+const lyricBreak: Benchmark = {
+  id: 'lyric-break-pwa-landscape',
+  metrics: [count('rebuilds'), count('leftInBreak')],
+  run: lyricBreakAudit(PWA_LANDSCAPE.surface),
+  runs: 1,
+  scope: probe('lyric-break', [PLAYER], []),
+  surface: PWA_LANDSCAPE.surface,
+  title: `Karaoke Style across a break in the singing in ${PWA_LANDSCAPE.label}: nothing of the lyrics is left on the stage in the break, and the song's lines aren't laid out anew as singing resumes`,
+}
 
 /**
  * Karaoke Style's docked translation dragged off the rows and back, by real pointer drags, every frame sampled
@@ -543,6 +579,9 @@ export const SUITE: Benchmark[] = [
   lyricShift('pwa-landscape', PWA_LANDSCAPE, false),
   lyricDock('web', WEB),
   lyricDock('pwa-landscape', PWA_LANDSCAPE),
+  lyricPlace('web', WEB),
+  lyricPlace('pwa-landscape', PWA_LANDSCAPE),
+  lyricBreak,
   lyricUndock('web', WEB, false),
   lyricUndock('pwa-landscape', PWA_LANDSCAPE, false),
   lyricUndock('pwa-turned', PWA_PORTRAIT, true),
