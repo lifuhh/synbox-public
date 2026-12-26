@@ -72,6 +72,7 @@ describe('page head', () => {
     const html = writeHead(indexHtml, null)
     expect(html).toContain('<meta name="robots" content="noindex" />')
     expect(html).not.toContain('rel="canonical"')
+    expect(html).not.toContain('property="og:url"')
   })
 
   it('gives up on a video YouTube does not know', () => {

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router'
 
 import AppNotices from '@/components/shared/app-notices'
 import NotFound from '@/components/shared/not-found'
+import { PageAddress } from '@/components/shared/page-address'
 import {
   ListPageSkeleton,
   PlayerSkeleton,
@@ -251,6 +252,7 @@ const App = () => {
           <Route path='*' element={<NotFound />} />
         </Route>
       </Routes>
+      <PageAddress />
       <AppNotices />
       <LibrarySync />
       <PrefsSync />

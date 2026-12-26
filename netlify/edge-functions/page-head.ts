@@ -9,16 +9,10 @@
 
 import { z } from 'zod'
 
+import { pageAddress, pageNameAt, songIdAt } from '../page-address.ts'
 import { withSecurityHeaders } from '../security-headers.ts'
 
-const VIDEO_PATH = /^\/v\/(?<videoId>[\w-]{11})\/?$/u
 const LOOKUP_TIMEOUT_MS = 1500
-
-const NAMED_PAGES: Record<string, string> = {
-  '/about': 'About',
-  '/privacy': 'Privacy Policy',
-  '/terms': 'Terms of Use',
-}
 
 // What a page says about itself; null keeps it out of search results
 export interface PageHead {
@@ -166,25 +160,25 @@ const lookUpSong = async (request: Request, videoId: string) => {
 
 const headFor = async (request: Request): Promise<PageHead | null> => {
   const url = new URL(request.url)
-  const videoId = VIDEO_PATH.exec(url.pathname)?.groups?.videoId
-  if (videoId !== undefined) {
+  const canonical = pageAddress(url.pathname)
+  if (canonical === null) {
+    return null
+  }
+  const videoId = songIdAt(url.pathname)
+  if (videoId !== null) {
     // A shared link keeps its lyrics style, since some apps open og:url rather than the link that was sent
     const style = url.searchParams.get('style')
-    const canonical = new URL(`/v/${videoId}`, url.origin).href
     const shareUrl =
       style === null
         ? canonical
         : `${canonical}?style=${encodeURIComponent(style)}`
     return songHead(canonical, shareUrl, await lookUpSong(request, videoId))
   }
-  const name = NAMED_PAGES[url.pathname]
-  if (name !== undefined) {
-    return {
-      canonical: new URL(url.pathname, url.origin).href,
-      title: `${name} · Synbox`,
-    }
+  const name = pageNameAt(url.pathname)
+  return {
+    canonical,
+    title: name === undefined ? undefined : `${name} · Synbox`,
   }
-  return null
 }
 
 export default async function pageHead(
