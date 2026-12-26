@@ -698,22 +698,25 @@ const fitSong = (
 // One of Two Lines' lines, standing on its floor (the upper one --upper-floor over the rows' floor), so a line that
 // wraps taller grows upward. Both share one grid cell, which is as tall as the taller of them stands
 const TwoLineRow = ({
-  sung,
+  line,
   start,
   lineRef,
   children,
 }: {
-  sung: boolean
+  // The line sung now or the one beside it; none between lines, when the row stands empty and hidden
+  line: 'sung' | 'next' | null
   start: boolean
   lineRef: Ref<HTMLDivElement>
   children: ReactNode
 }) => (
   <div
     ref={lineRef}
-    data-lyric-row={sung ? 'sung' : 'next'}
+    data-lyric-row={line ?? undefined}
     className={cn(
       'col-start-1 row-start-1 self-end transition-opacity duration-200',
-      !sung && 'opacity-75',
+      // Between lines, dimmed as the next passage draws it (its first line is the upper one), so singing resumes with
+      // no fade
+      (line === null ? !start : line === 'next') && 'opacity-75',
       start
         ? 'lyric-stagger-start mb-[var(--upper-floor,0px)]'
         : 'lyric-stagger-end'
@@ -721,6 +724,27 @@ const TwoLineRow = ({
     {children}
   </div>
 )
+
+const lineOf = (view: TwoLineView, index: number) => {
+  if (view.active < 0) {
+    return null
+  }
+  return index === view.active ? 'sung' : 'next'
+}
+
+// Whether Two Lines' rows are drawn, or, between lines, kept unseen (no presses, not read out) with the song's lines
+// measured, so nothing is built as singing resumes; null for one line, no lyrics yet, or the lab's stand-in line
+const twoRowsOf = (
+  twoLines: boolean,
+  active: number,
+  lineCount: number,
+  placeholder: string | undefined
+) => {
+  if (twoLines && active >= 0) {
+    return 'drawn'
+  }
+  return twoLines && lineCount > 0 && placeholder === undefined ? 'kept' : null
+}
 
 // Two Lines, the two-way karaoke screen, built up from the floor so a line change moves as little as it can (owner,
 // 2026-10-25): the lower line (at the right) stands on the rows' floor, which DraggableLyrics places (`floor`), so
@@ -863,7 +887,7 @@ const TwoRows = ({
             // The rows are fixed places; only the lines in them change
             // oxlint-disable-next-line no-array-index-key
             key={row}
-            sung={index === view.active}
+            line={lineOf(view, index)}
             start={row === 0}
             lineRef={row === 0 ? upperRef : lowerRef}>
             {index >= 0 && rowsOf(index)}
@@ -2068,6 +2092,7 @@ export const StageLyrics = ({
     scale,
     view.active
   )
+  const twoRows = twoRowsOf(twoLines, view.active, lineCount, placeholder)
   const underRows = translated && (
     <UnderRows dock={dock} layout={layout}>
       {translationLine}
@@ -2098,7 +2123,8 @@ export const StageLyrics = ({
         {...rowsAreaOf(translated, dock.docked)}
         className={cn(
           'absolute inset-x-0 bottom-0',
-          twoLines ? 'lyric-stagger-area' : 'top-0'
+          twoLines ? 'lyric-stagger-area' : 'top-0',
+          twoRows === 'kept' && 'invisible'
         )}>
         <DraggableLyrics
           layout={layout}
@@ -2110,7 +2136,7 @@ export const StageLyrics = ({
           eases={!dock.placing}
           dock={translated && !dock.docked ? dock.rowsPull : undefined}
           targeted={dock.offered}>
-          {twoLines && view.active >= 0 ? (
+          {twoRows ? (
             <>
               <TwoRows
                 view={view}
