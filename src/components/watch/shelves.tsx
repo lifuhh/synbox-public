@@ -10,6 +10,7 @@ import {
   useRecentlyPlayed,
   useRecentlyPlayedEverywhere,
 } from '@/lib/listening/shelves'
+import { observeEveryMove } from '@/lib/near-view'
 import { cn } from '@/utils/cn'
 
 import { SongCard } from './song-card'
@@ -61,6 +62,7 @@ const useNearCards = (row: HTMLElement | null, count: number) => {
     gap: GAP_PX,
     getScrollElement: () => row,
     horizontal: true,
+    observeElementOffset: observeEveryMove,
     overscan: NEAR_CARDS,
   })
   // A new width changes every card's
