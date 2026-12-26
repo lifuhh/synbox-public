@@ -14,6 +14,9 @@
 // - restsOffCentre: after any of these, or after a press that turned into the page's own scroll, the row came to
 //   rest with no song within 1px of its middle.
 //
+// A drag is measured from where the row stood at the press, and the notes say when each press landed: under load one
+// comes late, and the row's own step up to it counted against the hand (2026-12-26: 47px for 420).
+//
 // A press that landed on a row already at rest is tried again on the next step, then is no sample.
 
 import type { Page } from 'playwright'
@@ -27,6 +30,7 @@ const STEP_WAIT_MS = 12_000
 const TRIES = 3
 // Into a step of 650ms (carousel-motion.ts › ADVANCE_MS); the press lands some 20ms later
 const TAP_AT_MS = [40, 200, 380]
+const DRAG_AT_MS = 150
 const OFF_PX = 1
 const STILL_MS = 400
 
@@ -41,11 +45,14 @@ interface Press {
   /** The song under the press, and whether the row was still moving then */
   song: string | null
   moving: boolean
+  /** Since the row began to move, and where it stood */
+  intoMs: number
+  rowX: number
 }
 
 declare global {
   interface Window {
-    __rowTap?: { movedAt: number; press: Press | null }
+    __rowTap?: { movedAt: number; press: Press | null; startedAt: number }
   }
 }
 
@@ -53,30 +60,50 @@ const ROW = '[data-bench=carousel]'
 
 // In the page: when the row last moved, read every frame, and what each press lands on
 const watchRow = () => {
-  const seen: NonNullable<Window['__rowTap']> = { movedAt: 0, press: null }
+  // A row that moved this lately is moving
+  const MOVING_MS = 60
+  const seen: NonNullable<Window['__rowTap']> = {
+    movedAt: 0,
+    press: null,
+    startedAt: 0,
+  }
   window.__rowTap = seen
   let x: number | undefined
   const tick = () => {
     const row = document.querySelector('[data-bench=carousel]')
     if (row !== null) {
       if (x !== undefined && Math.abs(row.scrollLeft - x) > 0.25) {
-        seen.movedAt = performance.now()
+        const now = performance.now()
+        if (now - seen.movedAt > MOVING_MS) {
+          seen.startedAt = now
+        }
+        seen.movedAt = now
       }
       x = row.scrollLeft
     }
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
+  const note = ({ target }: Event) => {
+    const link =
+      target instanceof Element
+        ? target.closest('[data-bench=carousel-slide]')
+        : null
+    const now = performance.now()
+    seen.press = {
+      intoMs: Math.round(now - seen.startedAt),
+      moving: now - seen.movedAt < MOVING_MS,
+      rowX: document.querySelector('[data-bench=carousel]')?.scrollLeft ?? 0,
+      song: link?.getAttribute('href') ?? null,
+    }
+  }
+  window.addEventListener('pointerdown', note, { capture: true })
+  // A finger drawn by drawFinger brings no pointer event
   window.addEventListener(
-    'pointerdown',
+    'touchstart',
     (event) => {
-      const link =
-        event.target instanceof Element
-          ? event.target.closest('[data-bench=carousel-slide]')
-          : null
-      seen.press = {
-        moving: performance.now() - seen.movedAt < 60,
-        song: link?.getAttribute('href') ?? null,
+      if (!event.isTrusted) {
+        note(event)
       }
     },
     { capture: true }
@@ -184,6 +211,8 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
   const { page, close } = await open(surface)
   const finger = surface.kind === 'phone'
   const notes: string[] = []
+  /** When each press on a stepping row landed, and when it was meant to: a loaded machine presses late */
+  const landed: string[] = []
   const values = {
     dragFaults: 0,
     flickTapsOpen: 0,
@@ -272,10 +301,11 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
     start: () => Promise<void>,
     afterMs: number
   ) => {
-    const { song } = await caught(what, start, async () => {
+    const { intoMs, song } = await caught(what, start, async () => {
       await page.waitForTimeout(afterMs)
       await tap()
     })
+    landed.push(`${intoMs} (${afterMs})`)
     await page.waitForTimeout(700)
     if (path() !== song) {
       values.tapsLost += 1
@@ -336,18 +366,24 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
 
     // Against the step, so the row can only have gone this way by the hand
     const dragged = 'a drag begun while the row stepped on'
-    await stepStarts(page)
-    await page.waitForTimeout(150)
-    const before = await page.evaluate(
-      (selector) => document.querySelector(selector)?.scrollLeft ?? 0,
-      ROW
+    let to = 0
+    const { intoMs, rowX } = await caught(
+      dragged,
+      async () => {
+        await stepStarts(page)
+      },
+      async () => {
+        await page.waitForTimeout(DRAG_AT_MS)
+        await drag(reach, 260)
+        to = await page.evaluate(
+          (selector) => document.querySelector(selector)?.scrollLeft ?? 0,
+          ROW
+        )
+      }
     )
-    await drag(reach, 260)
-    const moved =
-      (await page.evaluate(
-        (selector) => document.querySelector(selector)?.scrollLeft ?? 0,
-        ROW
-      )) - before
+    landed.push(`${intoMs} (${DRAG_AT_MS})`)
+    // From the press on: until it lands the row goes on stepping, the other way
+    const moved = to - rowX
     await page.waitForTimeout(700)
     if (path() !== '/' || moved > -reach / 2) {
       values.dragFaults += 1
@@ -364,6 +400,9 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
       await drawFinger(page, { dx: 0, dy: -120, ms: 200 })
       await rest('a press that became the page’s scroll')
     }
+    notes.push(
+      `presses landed, ms into the row's move (meant to): ${landed.join(', ')}`
+    )
     return { notes, values }
   } finally {
     await close()

@@ -103,7 +103,11 @@ const device = async (view: View) => {
   )
   return {
     asked: () => asked,
-    close,
+    close: async () => {
+      // An answer still waiting its turn (afterMs) has no page to go to: uncaught, it ended the whole check
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await close()
+    },
     page,
     sentSong: () => sent.some((body) => body.includes(SAVED.videoId)),
     setAnswer: (next: Answer) => {
