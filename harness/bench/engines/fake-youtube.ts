@@ -27,7 +27,7 @@ export interface FakePlan {
 export interface FakeEvent {
   /** performance.now() */
   at: number
-  what: 'build' | 'destroy' | 'cue' | 'play' | 'pause' | 'restart'
+  what: 'build' | 'destroy' | 'cue' | 'play' | 'pause' | 'restart' | 'seek'
   videoId: string
 }
 
@@ -37,6 +37,8 @@ export interface FakeState {
   playing: boolean
   muted: boolean
   time: number
+  /** performance.now() as `time` was read: how far a song moved is judged by the page's own clock, never the harness's */
+  at: number
   /** Players built so far, and times this one's iframe loaded: 1 unless it was moved in the document */
   builds: number
   loads: number
@@ -237,9 +239,7 @@ const install = (given: FakePlan) => {
     }
     seekTo(sec: number) {
       this.send(() => {
-        if (sec === 0) {
-          this.note('restart')
-        }
+        this.note(sec === 0 ? 'restart' : 'seek')
         this.move(sec)
         if (this.state === ENDED) {
           this.state = PAUSED
@@ -351,6 +351,7 @@ const install = (given: FakePlan) => {
       latest === null
         ? null
         : {
+            at: performance.now(),
             builds,
             loads: latest.loads,
             muted: latest.muted,
