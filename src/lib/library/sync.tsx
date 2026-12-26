@@ -85,9 +85,39 @@ let running = false
 let again = false
 
 // Sends the queued changes, then takes the account's library with any changes still queued applied on top.
-// One run at a time; a call during a run makes it go round once more. Also run by the Library page's refresh.
 // Nothing is sent or taken until /api/me says the session is the library's own account: the queue outlives an expired
-// session, and the next one may be someone else's
+// session, and the next one may be someone else's. Stops when the library changes hands meanwhile (Sign Out, or
+// another account claiming it, in any tab): what is queued then is not what was sent
+const syncRound = async (store: Store) => {
+  const userId = await confirmedUserId()
+  const owner = store.get(libraryOwnerAtom)
+  if (owner === null || owner !== userId) {
+    return
+  }
+  let pending = store.get(libraryOutboxAtom)
+  while (pending.length > 0) {
+    const batch = pending.slice(0, OPS_PER_REQUEST)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- in order, so a later change lands after an earlier one
+    if (!(await sendOps(batch))) {
+      console.warn('The account refused library changes', batch)
+    }
+    if (store.get(libraryOwnerAtom) !== owner) {
+      return
+    }
+    store.set(libraryOutboxAtom, (queued) => queued.slice(batch.length))
+    pending = store.get(libraryOutboxAtom)
+  }
+  let library = await fetchLibrary()
+  if (store.get(libraryOwnerAtom) !== owner) {
+    return
+  }
+  for (const op of store.get(libraryOutboxAtom)) {
+    library = applyOp(library, op)
+  }
+  store.set(libraryAtom, library)
+}
+
+// One run at a time; a call during a run makes it go round once more. Also run by the Library page's refresh
 export const syncLibrary = async (store: Store) => {
   if (running) {
     again = true
@@ -98,29 +128,7 @@ export const syncLibrary = async (store: Store) => {
     do {
       again = false
       // oxlint-disable-next-line eslint/no-await-in-loop -- each round is for the account as it is now
-      const userId = await confirmedUserId()
-      const owner = store.get(libraryOwnerAtom)
-      if (owner === null || owner !== userId) {
-        break
-      }
-      let pending = store.get(libraryOutboxAtom)
-      while (pending.length > 0) {
-        const batch = pending.slice(0, OPS_PER_REQUEST)
-        // oxlint-disable-next-line eslint/no-await-in-loop -- in order, so a later change lands after an earlier one
-        if (!(await sendOps(batch))) {
-          console.warn('The account refused library changes', batch)
-        }
-        store.set(libraryOutboxAtom, (queued) => queued.slice(batch.length))
-        pending = store.get(libraryOutboxAtom)
-      }
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the next round needs this one's result in place
-      let library = await fetchLibrary()
-      if (store.get(libraryOwnerAtom) === owner) {
-        for (const op of store.get(libraryOutboxAtom)) {
-          library = applyOp(library, op)
-        }
-        store.set(libraryAtom, library)
-      }
+      await syncRound(store)
     } while (again)
   } catch {
     // Offline or the Worker is down: the queue keeps the changes for the next try

@@ -172,10 +172,10 @@ export const useSignedInId = () => {
   return account.state === 'user' ? account.me.user.id : null
 }
 
-// Whose session it is, asked again when the last answer is over a minute old; throws while there is no answer. For
-// what must never reach another account
+// Whose session it is, always asked anew (or taken from an ask already on its way): another tab may have signed in to
+// another account since the last answer. Throws while there is no answer. For what must never reach another account
 export const confirmedUserId = async () => {
-  const { user } = await queryClient.query(ME_QUERY)
+  const { user } = await queryClient.query({ ...ME_QUERY, staleTime: 0 })
   return user?.id ?? null
 }
 
