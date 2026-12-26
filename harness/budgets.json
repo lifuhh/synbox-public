@@ -12,6 +12,8 @@
     "home-lists-*": "elements 1000 (web) and 850 (installed app) since 2026-12-26 (perf/home-near-screen: every song of both lists keeps its link and title, only those near the view have the rest); it measured 975 and 821. Before: 2473 and 2341 (chore/home-lists-audit), every song built. blankSongs 0 from the start. Neither to be raised: build less, or sooner (src/components/landing-page).",
     "lyric-break-*": "0 since 2026-12-26 (fix/lyric-place-kept: the rows stay mounted, unseen, between lines). rebuilds 2 from chore/lyric-place-audit, as they unmounted in every break. Not to be raised: keep them (src/components/player-stage/stage-lyrics.tsx › twoRowsOf).",
     "lyric-place-*": "0 since 2026-12-26 (fix/lyric-place-kept: only the listener's own move writes the saved place). chore/lyric-place-audit landed with staging's own counts, as the stage saved what each screen could fit. Not to be raised: fix the place (src/components/player-stage/stage-lyrics.tsx › useTranslationDock).",
+    "row-tap-*": "tapsLost 4 (web) and 3 (pwa-portrait) on 2026-12-26 (chore/moving-row-tap-audit), staging's own, every tap tried: a press that stopped the row stepping on was taken for one that caught the listener's flick. fix/moving-row-tap sets them to 0.",
+    "open-song-pwa-portrait": "rowsEarly 3 (every card tried), rowsBlink 2 and growsAgain 2 on 2026-12-26 (chore/moving-row-tap-audit), staging's own: opened from a card, the rows under a song were built with the rest of its page, and a turn upright and the end of Full Screen each built them again and, on a song opened from the mini bar, played its opening again. perf/song-rows-after-opening sets all three to 0. The times are reported, never judged. Not to be raised.",
     "lyric-shift-*": "0 from the start (owner, 2026-10-25: a Two Lines line change moves as little as it can). Not to be raised to let a shift through: fix the layout (src/components/player-stage/stage-lyrics.tsx › TwoRows, two-line-layout.ts).",
     "drag-lyrics-size-*": "0 since 2026-10-27 (fix/size-drag-fit). chore/drag-perf-audit (#600) landed with web at 1 because staging 683e1359 re-fit the whole song on every step of the Lyrics Size slider with Karaoke Style on and the translation shown (47ms blocked a move, 55 frames over 50ms; main 3.5ms, 0). Not to be raised: fix the drag (src/components/player-stage/stage-lyrics.tsx › fitSong).",
     "row-swap-*": "0 from the start (2026-11-26): the swap between the rail's Translations and Romaji buttons is a plain display change. The two rows and the two buttons trade places; the lyrics' block, the fill and every other button stay as they are, nothing jumps, and Reduce Motion is honoured. Not to be raised: fix the swap (src/components/lyrics-display/row-swap.tsx, src/components/player-stage/stage-lyrics.tsx › LineRows, src/globals.css › .player-lyrics-overlay [data-row]).",
@@ -39,6 +41,17 @@
   },
   "home-lists-pwa-portrait": {
     "elements": 850
+  },
+  "row-tap-web": {
+    "tapsLost": 4
+  },
+  "row-tap-pwa-portrait": {
+    "tapsLost": 3
+  },
+  "open-song-pwa-portrait": {
+    "growsAgain": 2,
+    "rowsBlink": 2,
+    "rowsEarly": 3
   },
   "lyric-shift-pwa-landscape": {
     "otherLineMoves": 0,
