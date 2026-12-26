@@ -19,7 +19,7 @@ export const MinimiseGhost = () => {
       aria-hidden
       inert
       className={cn(DOCK, 'invisible')}>
-      <MiniBarView song={song} playing />
+      <MiniBarView song={song} button='pause' />
       <TabNav pathname={returnTab()?.path ?? '/'} />
     </div>
   )

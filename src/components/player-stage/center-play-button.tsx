@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { useArmed } from '@/hooks/use-armed'
 import { cn } from '@/utils/cn'
 
-import type { StagePhase } from './use-you-tube-player'
+import type { StagePhase } from './playback-session'
 
 // YouTube's player draws its own play/pause button (a 56px see-through disc) in the middle of the video for
 // about 4s each time playback starts, resumes or seeks, controls=0 or not. Phones got it first; since

@@ -7,18 +7,29 @@ import {
   useState,
 } from 'react'
 import type { RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router'
 
-import { useRepeat } from '@/components/player-stage/use-repeat'
 import {
-  connectEngine,
+  getDuration,
+  getPlayback,
+  getTime,
+  openSong,
+  pause,
+  play,
+  subscribeFrame,
+  togglePlay,
+} from '@/components/player-stage/playback-session'
+import type { Playback } from '@/components/player-stage/playback-session'
+import {
+  usePlayback,
+  usePlayerVolume,
+  useSurface,
+} from '@/components/player-stage/use-playback'
+import {
   floatEngine,
   glideEngine,
-  heldSong,
-  loadSong,
 } from '@/components/player-stage/youtube-engine'
-import { DEFAULT_YOUTUBE_QUIRKS } from '@/components/player-stage/youtube-quirks'
-import { playerVolumeAtom } from '@/context/atoms'
 import { useSongPresence } from '@/lib/library/presence'
 import { addToHistoryAtom } from '@/lib/library/store'
 import type { ListSong } from '@/lib/listening/model'
@@ -32,19 +43,45 @@ import {
 } from '@/lib/listening/store'
 import { skipNextNavTransition } from '@/lib/nav/app-router'
 import { countListen } from '@/lib/song-stats'
-import type { YTPlayer } from '@/lib/youtube/iframe-api'
-import { YTState } from '@/lib/youtube/iframe-api'
 
 import { growFromBar } from './grow-from-bar'
+import type { MiniButton } from './mini-bar-view'
 import { MiniBarView, THUMB_RADIUS_PX } from './mini-bar-view'
-
-type Phase = 'playing' | 'paused' | 'ended'
 
 // The player's wide layout (watch-page.tsx), which has no drag to minimise to grow back along
 const WIDE = '(min-width: 1000px)'
 
-// How long YouTube takes to report an unmute it was asked for
-const MUTE_READ_BACK_MS = 500
+// A wait shorter than this keeps the button as it was: a pause or a play is answered in less
+const WAIT_SHOWS_MS = 800
+
+// What the button shows: Pause only over a song that plays, and a spinner over one that keeps the listener waiting
+const useButton = (
+  phase: Playback['phase']['kind'],
+  going: boolean
+): MiniButton => {
+  let settled: MiniButton | null = going ? null : 'play'
+  if (phase === 'playing') {
+    settled = 'pause'
+  } else if (phase === 'stalled' || phase === 'error') {
+    settled = 'retry'
+  }
+  const [shown, setShown] = useState<MiniButton>(settled ?? 'waiting')
+  if (settled !== null && settled !== shown) {
+    setShown(settled)
+  }
+  const waiting = settled === null
+  useEffect(() => {
+    const timer = waiting
+      ? setTimeout(() => {
+          setShown('waiting')
+        }, WAIT_SHOWS_MS)
+      : undefined
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [waiting])
+  return settled ?? shown
+}
 
 // A song started here, not on its page, is a listen and goes in the history as the page would have done
 const useListenHere = (song: ListSong, startedHere: boolean) => {
@@ -128,7 +165,8 @@ const floatThumb = (el: HTMLElement, restoring: RefObject<boolean>) => {
 // The installed app's mini player, above the tabs: the song left on the player page goes on here. Its picture is
 // the video itself while it plays (the one YouTube player, laid over it: youtube-engine), the still thumbnail
 // otherwise, since a paused embed draws YouTube's own overlays. A line along its foot is the song's progress.
-// Tapping it goes back to the player, the song going on where it is; when it ends, the next one plays here
+// Tapping it goes back to the player, the song going on where it is; when it ends, the next one plays here. The song
+// itself is the playback session's (player-stage/playback-session.ts)
 const MiniPlayer = ({
   song,
   onClose,
@@ -138,15 +176,13 @@ const MiniPlayer = ({
 }) => {
   const setSong = useSetAtom(resumeSongAtom)
   const navigate = useNavigate()
-  const held = heldSong()
-  const [phase, setPhase] = useState<Phase>(
-    held?.videoId === song.videoId && held.state !== YTState.Paused
-      ? 'playing'
-      : 'paused'
-  )
+  const playback = usePlayback()
+  // Not after a reload, which brings the bar back without a player
+  const mine = playback.videoId === song.videoId
+  const going = mine && playback.going
+  const phase = mine ? playback.phase.kind : 'paused'
+  const button = useButton(phase, going)
   const [startedHere, setStartedHere] = useState(false)
-  const player = useRef<YTPlayer | null>(null)
-  const playWhenCued = useRef(false)
   const restoring = useRef(false)
   const thumb = useRef<HTMLSpanElement>(null)
   const line = useRef<HTMLSpanElement>(null)
@@ -164,89 +200,43 @@ const MiniPlayer = ({
 
   const stepFrom = useNextSong(song.videoId)
   const setPlayed = useSetAtom(playedAtom)
-  const repeat = useRepeat(song.videoId)
   useListenHere(song, startedHere)
-  // The song is over (YouTube's end, or the guard's stop just before it): the next one plays here, if any
-  const stoppedByGuard = useRef(false)
-  const finish = () => {
-    const step = stepFrom(false)
-    if (step === null) {
-      setPhase('ended')
-      return
-    }
-    step.take()
-    setPlayed((played) => leftSong(played, song))
-    setSong(step.song)
-    setStartedHere(true)
-    playWhenCued.current = true
-    loadSong(step.song.videoId)
-  }
-  const latest = useRef({ finish, repeat })
-  useLayoutEffect(() => {
-    latest.current = { finish, repeat }
+  const step = stepFrom(false)
+  useSurface({
+    keepsPlaying: () => restoring.current,
+    onOver:
+      step === null
+        ? undefined
+        : () => {
+            // One render, or the bar would show the song before with the next one's state
+            flushSync(() => {
+              step.take()
+              setPlayed((played) => leftSong(played, song))
+              setSong(step.song)
+              setStartedHere(true)
+              openSong(step.song.videoId)
+              play()
+            })
+          },
   })
+  // Left before the bar knew the page's song: nothing plays that the bar doesn't name
+  const first = useRef(song.videoId)
+  useLayoutEffect(() => {
+    if (getPlayback().videoId !== first.current) {
+      pause()
+    }
+  }, [])
 
   // A song that plays muted here (the browser refused sound when it started, or the listener muted it on the
   // player) shows Unmute: the press is the permission the browser waits for, as the stage's Tap to Unmute. The saved
   // volume follows, so the player agrees when the bar is tapped
-  const [muted, setMuted] = useState(false)
-  const [volume, setVolume] = useAtom(playerVolumeAtom)
-  // YouTube answers a little later, so the button goes at once and its state is read back after
-  const unmute = () => {
-    player.current?.unMute()
-    setVolume({ ...volume, muted: false })
-    setMuted(false)
-    setTimeout(() => {
-      setMuted(player.current?.isMuted() ?? false)
-    }, MUTE_READ_BACK_MS)
-  }
-
-  useEffect(() => {
-    const disconnect = connectEngine({
-      onAutoplayBlocked: () => {
-        setPhase('paused')
-      },
-      onError: () => {
-        setPhase('paused')
-      },
-      onReady: (ready) => {
-        player.current = ready
-        setMuted(ready.isMuted())
-      },
-      onStateChange: (state) => {
-        setMuted(player.current?.isMuted() ?? false)
-        if (state === YTState.Cued && playWhenCued.current) {
-          playWhenCued.current = false
-          player.current?.playVideo()
-        } else if (state === YTState.Playing || state === YTState.Buffering) {
-          setPhase('playing')
-        } else if (state === YTState.Paused) {
-          if (stoppedByGuard.current) {
-            stoppedByGuard.current = false
-            return
-          }
-          setPhase('paused')
-        } else if (state === YTState.Ended) {
-          if (latest.current.repeat.atEnd() === 'over') {
-            latest.current.finish()
-          } else {
-            player.current?.seekTo(0, true)
-            player.current?.playVideo()
-          }
-        }
-      },
-    })
-    return () => {
-      disconnect({ keepPlaying: restoring.current })
-    }
-  }, [])
+  const { saved, setVolume, volume } = usePlayerVolume()
 
   // The video over the thumbnail while it plays
-  const playing = phase === 'playing'
   useLayoutEffect(() => {
     const el = thumb.current
-    return playing && el !== null ? floatThumb(el, restoring) : undefined
-  }, [playing])
+    return going && el !== null ? floatThumb(el, restoring) : undefined
+  }, [going])
   useEffect(() => {
     const el = thumb.current
     const dock = el?.closest<HTMLElement>('[data-tabbar-root]')
@@ -255,69 +245,41 @@ const MiniPlayer = ({
 
   // The progress line, written straight to its transform each frame while the song plays
   useEffect(() => {
-    let frame = 0
-    const draw = () => {
-      const p = player.current
-      const duration = p?.getDuration() ?? 0
-      const ours = heldSong()?.videoId === song.videoId
-      let progress = phase === 'ended' ? 1 : 0
-      if (p !== null && ours && duration > 0) {
-        const time = p.getCurrentTime()
-        progress = time / duration
-        // Stopped a moment before the end, as the stage is, so YouTube's end screen never shows in the thumbnail
-        if (playing && time >= duration - DEFAULT_YOUTUBE_QUIRKS.endGuardSec) {
-          const end = latest.current.repeat.atEnd()
-          if (end === 'over') {
-            stoppedByGuard.current = true
-            p.pauseVideo()
-            latest.current.finish()
-            return
-          }
-          if (end === 'restart') {
-            p.seekTo(0, true)
-          }
-          progress = 0
-        } else {
-          latest.current.repeat.beforeEnd(time)
-        }
-      }
-      line.current?.style.setProperty('scale', `${progress} 1`)
-      if (playing) {
-        frame = requestAnimationFrame(draw)
-      }
+    const draw = (time: number) => {
+      const duration = getDuration()
+      const progress = mine && duration > 0 ? time / duration : 0
+      line.current?.style.setProperty(
+        'scale',
+        `${phase === 'ended' ? 1 : progress} 1`
+      )
     }
-    draw()
-    return () => {
-      cancelAnimationFrame(frame)
-    }
-  }, [playing, phase, song.videoId])
+    draw(getTime())
+    return phase === 'playing' ? subscribeFrame(draw) : undefined
+  }, [mine, phase])
 
   const toggle = () => {
-    const p = player.current
-    if (playing) {
-      p?.pauseVideo()
-      return
+    if (!mine) {
+      openSong(song.videoId)
+      play()
+    } else if (going) {
+      // On its way counts as playing: the press takes it back
+      pause()
+    } else {
+      togglePlay()
     }
-    if (phase !== 'ended' && heldSong()?.videoId === song.videoId) {
-      p?.playVideo()
-      return
-    }
-    // Ended, or never loaded into the player: from the start
-    playWhenCued.current = true
-    loadSong(song.videoId)
   }
 
   return (
     <div ref={box} data-resume-box>
       <MiniBarView
         song={song}
-        playing={playing}
+        button={button}
         ended={phase === 'ended'}
-        muted={muted}
+        muted={volume.muted}
         thumbRef={thumb}
         lineRef={line}
         onOpen={(event) => {
-          restoring.current = heldSong()?.videoId === song.videoId
+          restoring.current = mine
           // The player the drag to minimise works on (watch-page.tsx: not wide) grows back out of this bar, starting
           // on the tap; a new tab or window opens the link as it is
           const el = thumb.current
@@ -342,11 +304,11 @@ const MiniPlayer = ({
           })
         }}
         onToggle={toggle}
-        onUnmute={unmute}
+        onUnmute={() => {
+          setVolume({ ...saved, muted: false })
+        }}
         onClose={() => {
-          if (heldSong()?.videoId === song.videoId) {
-            player.current?.pauseVideo()
-          }
+          pause()
           onClose()
         }}
       />

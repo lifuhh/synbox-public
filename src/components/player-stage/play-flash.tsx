@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import { reducedMotion } from '@/lib/reduced-motion'
 
-import type { StagePhase } from './use-you-tube-player'
+import type { StagePhase } from './playback-session'
 
 export interface PlayFlashState {
   // What the press did: the icon that flashes

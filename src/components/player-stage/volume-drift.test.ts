@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test'
 
-import { volumeDrift } from './use-you-tube-player'
+import { volumeDrift } from './playback-session'
 
 const half = { level: 0.5, muted: false }
 

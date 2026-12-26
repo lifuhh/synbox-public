@@ -1,5 +1,12 @@
-import { PauseIcon, PlayIcon, VolumeXIcon, XIcon } from 'lucide-react'
-import type { MouseEvent, Ref } from 'react'
+import {
+  LoaderCircleIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCwIcon,
+  VolumeXIcon,
+  XIcon,
+} from 'lucide-react'
+import type { MouseEvent, ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
 
 import type { ListSong } from '@/lib/listening/model'
@@ -9,11 +16,36 @@ import { cn } from '@/utils/cn'
 // The bar's thumbnail is rounded-lg
 export const THUMB_RADIUS_PX = 8
 
+export type MiniButton = 'play' | 'pause' | 'waiting' | 'retry'
+const BUTTON: Record<MiniButton, { icon: ReactNode; label: string }> = {
+  pause: {
+    icon: <PauseIcon className='size-5 fill-current' aria-hidden />,
+    label: 'Pause',
+  },
+  play: {
+    icon: <PlayIcon className='size-5 fill-current' aria-hidden />,
+    label: 'Play',
+  },
+  retry: {
+    icon: <RotateCwIcon className='size-5' aria-hidden />,
+    label: 'Retry',
+  },
+  waiting: {
+    icon: (
+      <LoaderCircleIcon
+        className='size-5 motion-safe:animate-spin'
+        aria-hidden
+      />
+    ),
+    label: 'Pause',
+  },
+}
+
 // The mini bar as drawn: the bar itself (mini-bar.tsx) and its stand-in the drag to minimise lands on
 // (minimise-ghost.tsx › MinimiseGhost), so the two share every box
 export const MiniBarView = ({
   song,
-  playing,
+  button,
   ended = false,
   muted = false,
   thumbRef,
@@ -24,7 +56,7 @@ export const MiniBarView = ({
   onClose,
 }: {
   song: ListSong
-  playing: boolean
+  button: MiniButton
   ended?: boolean
   muted?: boolean
   thumbRef?: Ref<HTMLSpanElement>
@@ -71,14 +103,11 @@ export const MiniBarView = ({
     )}
     <button
       type='button'
-      aria-label={playing ? 'Pause' : 'Play'}
+      aria-label={BUTTON[button].label}
+      aria-busy={button === 'waiting'}
       onClick={onToggle}
       className='grid size-11 shrink-0 place-items-center rounded-full text-foreground'>
-      {playing ? (
-        <PauseIcon className='size-5 fill-current' aria-hidden />
-      ) : (
-        <PlayIcon className='size-5 fill-current' aria-hidden />
-      )}
+      {BUTTON[button].icon}
     </button>
     <button
       type='button'

@@ -42,7 +42,6 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { minimisePlayer } from '@/components/watch/use-drag-to-minimise'
 import { playbackRateAtom, playerSurfaceAtom } from '@/context/atoms'
-import type { RepeatMode } from '@/context/atoms'
 import { useArmed } from '@/hooks/use-armed'
 import { useLandscapeLock } from '@/hooks/use-landscape-lock'
 import { autoplayAtom } from '@/lib/listening/store'
@@ -51,11 +50,12 @@ import type { CssVars } from '@/types'
 import { formatClock } from '@/utils'
 import { cn } from '@/utils/cn'
 
+import type { PlayerVolume, RepeatMode } from './playback-session'
 import { ariaKeys, SHORTCUTS } from './shortcuts'
 import type { PlayerAction } from './shortcuts'
 import { StageLock } from './stage-lock'
 import { TAP_SEEK_SEC } from './use-stage-taps'
-import type { PlayerVolume, StagePlayer } from './use-you-tube-player'
+import type { StagePlayer } from './use-you-tube-player'
 import { engineRates, setEngineRate } from './youtube-engine'
 
 const usePlaybackClock = ({ subscribeFrame }: StagePlayer) => {

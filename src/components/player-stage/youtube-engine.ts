@@ -41,13 +41,6 @@ let host: HTMLDivElement | null = null
 let player: YTPlayer | null = null
 let listener: EngineListener | null = null
 let song: Song | null = null
-// A song the player was asked to cue and has not reported cued. Until it does, its state, clock and length are
-// still the song before's, so nothing reads them as this one's (heldSong)
-let cuePending = false
-const cue = (target: YTPlayer, { start, videoId }: Song) => {
-  cuePending = true
-  target.cueVideoById({ startSeconds: start, videoId })
-}
 let building = false
 // Bumped on every rebuild, so a replaced player's late callbacks are dropped
 let generation = 0
@@ -161,7 +154,6 @@ const create = async () => {
   generation += 1
   const mine = generation
   building = true
-  cuePending = false
   const YT = await loadYouTubeIframeApi().catch(() => null)
   if (mine !== generation) {
     return
@@ -172,7 +164,8 @@ const create = async () => {
   }
   const target = document.createElement('div')
   ensureLayer().host.replaceChildren(target)
-  const { videoId, start } = song
+  const asked = song
+  const { videoId, start } = asked
   const created = new YT.Player(target, {
     events: {
       onAutoplayBlocked: () => {
@@ -194,8 +187,11 @@ const create = async () => {
         keepRate(created)
         listener?.onReady(created)
         // The song asked for may have changed while the player was being built
-        if (song !== null && song.videoId !== videoId) {
-          cue(created, song)
+        if (song !== null && song !== asked) {
+          created.cueVideoById({
+            startSeconds: song.start,
+            videoId: song.videoId,
+          })
         } else {
           listener?.onStateChange(YTState.Cued)
         }
@@ -206,9 +202,6 @@ const create = async () => {
           keepRate(created)
         }
         if (mine === generation) {
-          if (data === YTState.Cued) {
-            cuePending = false
-          }
           listener?.onStateChange(data)
         }
       },
@@ -225,55 +218,20 @@ const create = async () => {
   })
 }
 
-// The stage or the installed app's mini bar listening to the player; a newer one replaces it. Leaving pauses the
-// song, unless another listener takes it in the same commit (the player page handing it to the mini bar) or the
-// one leaving keeps it going (the mini bar handing it back to a page that connects once it has loaded)
-export const connectEngine = (next: EngineListener) => {
+// What hears from the player: the playback session (playback-session.ts), for the whole visit
+export const listenToEngine = (next: EngineListener) => {
   listener = next
-  if (player) {
-    next.onReady(player)
-  }
-  return ({ keepPlaying = false }: { keepPlaying?: boolean } = {}) => {
-    if (listener === next) {
-      listener = null
-      queueMicrotask(() => {
-        if (listener === null && !keepPlaying) {
-          player?.pauseVideo()
-        }
-      })
-    }
-  }
 }
 
-// The song the player holds, and whether it is under way (playing, buffering or paused part-way). One asked for
-// that the player has not cued yet is not held: what the player reports then is the song before
-export const heldSong = (): { videoId: string; state: YTStateCode } | null => {
-  if (player === null || song === null || cuePending) {
-    return null
-  }
-  const state = player.getPlayerState()
-  const underway =
-    state === YTState.Playing ||
-    state === YTState.Buffering ||
-    state === YTState.Paused
-  return underway ? { state, videoId: song.videoId } : null
-}
-
-// Cue a song, ready to play from `start`; the first one builds the player, and one asked for while it
-// is being built is cued once it is ready. The song the player already holds under way is kept where it is
-// (back from the mini bar), and its state returned; otherwise null
-export const loadSong = (videoId: string, start = 0): YTStateCode | null => {
-  const held = heldSong()
-  if (held !== null && held.videoId === videoId) {
-    return held.state
-  }
+// Cues a song, ready to play from `start`; the first one builds the player, and one asked for while it is being built
+// is cued once it is ready
+export const loadSong = (videoId: string, start: number) => {
   song = { start, videoId }
   if (player) {
-    cue(player, song)
+    player.cueVideoById({ startSeconds: start, videoId })
   } else if (!building) {
     void create()
   }
-  return null
 }
 
 // Plays every song this visit at `next` times its speed
