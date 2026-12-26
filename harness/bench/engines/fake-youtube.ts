@@ -8,8 +8,8 @@
 //   answers from the embed's last report. After a cue it still tells the song before.
 // - A cued song is silent until played, and playing starts with Buffering.
 // - Its iframe reloads when it moves in the document (`loads`).
-// - With `needsTap`, sound is refused until a tap has reached this player, and a new player has to be tapped again,
-//   as on an iPhone.
+// - With `needsTap`, sound is refused until a press by the browser's own input (not a script's click) has reached this
+//   player, and a new player has to be pressed again, as on an iPhone.
 
 /* oxlint-disable unicorn/consistent-function-scoping, max-classes-per-file -- install() is serialised with toString() and injected into the page, so everything it uses lives inside it */
 
@@ -20,7 +20,7 @@ export interface FakePlan {
   stuck: string[]
   /** No connection: a play answers with an error */
   offline: boolean
-  /** Sound is refused until a tap has reached the player */
+  /** Sound is refused until a press by the browser's own input has reached the player */
   needsTap: boolean
 }
 
@@ -66,6 +66,8 @@ const install = (given: FakePlan) => {
   const PAUSED = 2
   const BUFFERING = 3
   const CUED = 5
+  // How long a press counts, about WebKit's
+  const PRESS_MS = 1000
 
   interface Options {
     videoId: string
@@ -77,6 +79,18 @@ const install = (given: FakePlan) => {
       onAutoplayBlocked?: () => void
     }
   }
+
+  // The browser's own answer (navigator.userActivation) is no use here: Playwright runs every evaluate() as a press
+  let pressedAt = Number.NEGATIVE_INFINITY
+  const notePress = (event: Event) => {
+    if (event.isTrusted) {
+      pressedAt = performance.now()
+    }
+  }
+  for (const type of ['touchend', 'mouseup', 'keydown']) {
+    window.addEventListener(type, notePress, { capture: true })
+  }
+  const pressed = () => performance.now() - pressedAt < PRESS_MS
 
   const log: FakeEvent[] = []
   let builds = 0
@@ -187,7 +201,7 @@ const install = (given: FakePlan) => {
     }
 
     playVideo() {
-      const tap = navigator.userActivation.isActive
+      const tap = pressed()
       this.send(() => {
         this.tapped ||= tap
         if (this.state === PLAYING) {
@@ -260,7 +274,7 @@ const install = (given: FakePlan) => {
       })
     }
     unMute() {
-      const tap = navigator.userActivation.isActive
+      const tap = pressed()
       this.send(() => {
         this.tapped ||= tap
         this.muted = false

@@ -38,7 +38,7 @@ const SAMPLE_MS = 100
 const NEAR_END_SEC = 1.5
 /** From an end to everything it leads to, with time for a second, wrong song to follow */
 const END_SETTLES_MS = 3000
-/** use-you-tube-player.ts › STALL_MS is 10 s before the rebuild and again before Retry; half as much over it */
+/** The app waits 10 s (STALL_MS) before the rebuild and again before Retry; half as much over it */
 const STALL_LIMIT_MS = 15_000
 /** How far a trip may move the clock from the time that passed */
 const JUMP_SEC = 0.7
