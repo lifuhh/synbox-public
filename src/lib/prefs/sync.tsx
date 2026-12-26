@@ -4,7 +4,7 @@ import { useCallback, useEffect } from 'react'
 import { z } from 'zod'
 
 import { reloadStoredStyleAtom } from '@/context/atoms'
-import { useMe } from '@/lib/auth'
+import { useSignedInId } from '@/lib/auth'
 
 import type { PrefOp, Prefs } from './model'
 import { reconcile } from './model'
@@ -131,8 +131,7 @@ const keepInStep = (userId: string, sync: () => Promise<void>) => {
 
 // Keeps this device's synced settings and the signed-in account's in step (src/lib/prefs/model.ts)
 export const PrefsSync = () => {
-  const { data: me } = useMe()
-  const userId = me?.user?.id ?? null
+  const userId = useSignedInId()
   const reload = useSetAtom(reloadStoredStyleAtom)
   const sync = useCallback(async () => {
     await syncPrefs(reload)

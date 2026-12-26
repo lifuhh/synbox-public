@@ -8,7 +8,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-import { lastAccount } from '@/lib/auth'
+import { hasAccount } from '@/lib/auth'
 import { fetchLyricsDates } from '@/lib/lyrics-api'
 import { getVideoFacts } from '@/lib/youtube/api'
 import { playsOutsideYouTube } from '@/lib/youtube/embed-check'
@@ -520,7 +520,7 @@ const nameMirrors = () => {
 
 const readAccount = async () => {
   // Signed out: the account's songs aren't this browser's to show
-  if (lastAccount() === null) {
+  if (!hasAccount()) {
     accountBusy = false
     if (state.jobs.some((job) => job.mirror === true && isActive(job))) {
       set(
@@ -642,8 +642,7 @@ const syncAccount = async () => {
   await settleSaved()
   clearTimeout(accountTimer)
   // Signed out, the next look asks nothing of the network: it is soon, so a sign-in finds its songs within seconds
-  const soon =
-    accountBusy || state.jobs.some(isActive) || lastAccount() === null
+  const soon = accountBusy || state.jobs.some(isActive) || !hasAccount()
   accountTimer = leading
     ? setTimeout(
         () => {

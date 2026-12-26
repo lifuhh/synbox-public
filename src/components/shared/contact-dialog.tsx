@@ -10,7 +10,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useMe } from '@/lib/auth'
+import { seenAccount } from '@/lib/account-state'
+import { useAccount } from '@/lib/auth'
 import { MESSAGE_MAX, sendContact, SUBJECT_MAX } from '@/lib/contact'
 import type { ContactResult } from '@/lib/contact'
 
@@ -68,7 +69,7 @@ const GuestContact = () => {
 // Contact Me: talking to the owner, answered by email. A signed-in account gets the form, which the Worker keeps and
 // emails on, answered at the account's own email (named in the description, not editable); a guest gets the owner's
 // address. Send Feedback (feedback-dialog.tsx) is the app's other way in, for bugs and ideas, answered in the app.
-// Nothing until the session is known, so a signed-in account never sees the guest's version first
+// Until the sign-in check answers it is the last known account's version
 export const ContactDialog = ({
   open,
   onOpenChange,
@@ -76,8 +77,10 @@ export const ContactDialog = ({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) => {
-  const { data: me, isPending } = useMe()
-  const email = me?.user?.email ?? null
+  const seen = seenAccount(useAccount())
+  const email = seen.state === 'user' ? (seen.me?.user.email ?? null) : null
+  // A session whose account isn't known yet: neither version until it is
+  const known = seen.state !== 'user' || seen.me !== null
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className='max-w-md'>
@@ -85,7 +88,7 @@ export const ContactDialog = ({
           <DialogTitle>Contact Me</DialogTitle>
           {/* What differs for each: an account's reply address; for a guest, that signing in brings the form (the
               address below says the rest) */}
-          {!isPending && (
+          {known && (
             <DialogDescription className='wrap-break-word'>
               {email === null ? (
                 'Sign in to write here'
@@ -99,7 +102,7 @@ export const ContactDialog = ({
           )}
         </DialogHeader>
         {/* A fresh form each opening: a sent message doesn't come back as the next one */}
-        {open && !isPending && email !== null && (
+        {open && email !== null && (
           <MessageForm
             subjectMax={SUBJECT_MAX}
             messageMax={MESSAGE_MAX}
@@ -114,7 +117,7 @@ export const ContactDialog = ({
             }}
           />
         )}
-        {!isPending && email === null && <GuestContact />}
+        {known && email === null && <GuestContact />}
       </DialogContent>
     </Dialog>
   )

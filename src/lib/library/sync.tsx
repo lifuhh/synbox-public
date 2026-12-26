@@ -3,10 +3,16 @@ import { useAtomValue, useStore } from 'jotai'
 import { useCallback, useEffect } from 'react'
 import { z } from 'zod'
 
-import { useMe } from '@/lib/auth'
+import {
+  accountNow,
+  confirmedUserId,
+  recheckAccount,
+  useSignedInId,
+} from '@/lib/auth'
+import { forgetMySongs } from '@/lib/offline/sync'
 
 import type { Library, LibraryOp } from './model'
-import { applyOp, emptyLibrary, libraryOps } from './model'
+import { applyOp, claimLibrary } from './model'
 import { libraryAtom, libraryOutboxAtom, libraryOwnerAtom } from './store'
 
 // The Worker refuses more in one request (worker/src/library.ts › OPS_LIMIT)
@@ -79,6 +85,38 @@ let running = false
 let again = false
 
 // Sends the queued changes, then takes the account's library with any changes still queued applied on top.
+// Nothing is sent or taken until /api/me says the session is the library's own account: the queue outlives an expired
+// session, and the next one may be someone else's. Stops when the library changes hands meanwhile (Sign Out, or
+// another account claiming it, in any tab): what is queued then is not what was sent
+const syncRound = async (store: Store) => {
+  const userId = await confirmedUserId()
+  const owner = store.get(libraryOwnerAtom)
+  if (owner === null || owner !== userId) {
+    return
+  }
+  let pending = store.get(libraryOutboxAtom)
+  while (pending.length > 0) {
+    const batch = pending.slice(0, OPS_PER_REQUEST)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- in order, so a later change lands after an earlier one
+    if (!(await sendOps(batch))) {
+      console.warn('The account refused library changes', batch)
+    }
+    if (store.get(libraryOwnerAtom) !== owner) {
+      return
+    }
+    store.set(libraryOutboxAtom, (queued) => queued.slice(batch.length))
+    pending = store.get(libraryOutboxAtom)
+  }
+  let library = await fetchLibrary()
+  if (store.get(libraryOwnerAtom) !== owner) {
+    return
+  }
+  for (const op of store.get(libraryOutboxAtom)) {
+    library = applyOp(library, op)
+  }
+  store.set(libraryAtom, library)
+}
+
 // One run at a time; a call during a run makes it go round once more. Also run by the Library page's refresh
 export const syncLibrary = async (store: Store) => {
   if (running) {
@@ -89,28 +127,8 @@ export const syncLibrary = async (store: Store) => {
   try {
     do {
       again = false
-      const owner = store.get(libraryOwnerAtom)
-      if (owner === null) {
-        break
-      }
-      let pending = store.get(libraryOutboxAtom)
-      while (pending.length > 0) {
-        const batch = pending.slice(0, OPS_PER_REQUEST)
-        // oxlint-disable-next-line eslint/no-await-in-loop -- in order, so a later change lands after an earlier one
-        if (!(await sendOps(batch))) {
-          console.warn('The account refused library changes', batch)
-        }
-        store.set(libraryOutboxAtom, (queued) => queued.slice(batch.length))
-        pending = store.get(libraryOutboxAtom)
-      }
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the next round needs this one's result in place
-      let library = await fetchLibrary()
-      if (store.get(libraryOwnerAtom) === owner) {
-        for (const op of store.get(libraryOutboxAtom)) {
-          library = applyOp(library, op)
-        }
-        store.set(libraryAtom, library)
-      }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each round is for the account as it is now
+      await syncRound(store)
     } while (again)
   } catch {
     // Offline or the Worker is down: the queue keeps the changes for the next try
@@ -118,37 +136,53 @@ export const syncLibrary = async (store: Store) => {
   running = false
 }
 
-// Keeps this device's library and the signed-in account's in step. Signing in merges a guest's library into
-// the account; signing out, or another account signing in, starts this device from empty
+// Keeps this device's library and the signed-in account's in step (model.ts › claimLibrary: what signing in does to
+// it). An expired session or a check that failed leaves it as it is; Sign Out empties it (sign-out.ts)
 export const LibrarySync = () => {
   const store = useStore()
-  const { data: me } = useMe()
-  // undefined until /api/me answers (offline, it never does), so an offline start leaves the library alone
-  const userId = me === undefined ? undefined : (me.user?.id ?? null)
+  const userId = useSignedInId()
   const outbox = useAtomValue(libraryOutboxAtom)
   const sync = useCallback(async () => {
     await syncLibrary(store)
   }, [store])
 
   useEffect(() => {
-    if (userId === undefined) {
+    if (userId === null) {
       return
     }
     const owner = store.get(libraryOwnerAtom)
     if (owner !== userId) {
-      if (owner === null) {
-        store.set(
-          libraryOutboxAtom,
-          libraryOps(store.get(libraryAtom), Date.now())
-        )
-      } else {
-        store.set(libraryAtom, emptyLibrary)
-        store.set(libraryOutboxAtom, [])
+      const claimed = claimLibrary(
+        {
+          library: store.get(libraryAtom),
+          outbox: store.get(libraryOutboxAtom),
+          owner,
+        },
+        userId,
+        Date.now()
+      )
+      store.set(libraryAtom, claimed.library)
+      store.set(libraryOutboxAtom, claimed.outbox)
+      store.set(libraryOwnerAtom, claimed.owner)
+      if (owner !== null) {
+        forgetMySongs()
       }
-      store.set(libraryOwnerAtom, userId)
     }
     void sync()
   }, [userId, store, sync])
+
+  // The library changed hands in another tab (a sign-in or Sign Out there): this one asks who is signed in now
+  useEffect(
+    () =>
+      store.sub(libraryOwnerAtom, () => {
+        const account = accountNow()
+        const id = account.state === 'user' ? account.me.user.id : null
+        if (account.state !== 'unknown' && id !== store.get(libraryOwnerAtom)) {
+          void recheckAccount()
+        }
+      }),
+    [store]
+  )
 
   useEffect(() => {
     const timer =

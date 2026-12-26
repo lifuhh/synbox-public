@@ -4,7 +4,7 @@ import { createStore, del, get, set, values } from 'idb-keyval'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 
-import { fetchMySongs, useMe } from '@/lib/auth'
+import { fetchMySongs, useSignedInId } from '@/lib/auth'
 import { karaokeMatchesLyrics } from '@/lib/karaoke'
 import { favoritesAtom, historyAtom } from '@/lib/library/store'
 import { fetchLyricsDates, fetchLyricsRow } from '@/lib/lyrics-api'
@@ -376,13 +376,8 @@ export const OfflineSync = () => {
   const favourites = useAtomValue(favoritesAtom)
   const history = useAtomValue(historyAtom)
   const online = useOnline()
-  const { data: me, isPending } = useMe()
+  const signedIn = useSignedInId() !== null
   const queryClient = useQueryClient()
-  // Unknown while /api/me has not answered: the account's list from the last sync stands until it does
-  let account: 'signed-in' | 'signed-out' | 'unknown' = 'unknown'
-  if (me !== undefined) {
-    account = me.user === null ? 'signed-out' : 'signed-in'
-  }
 
   useEffect(() => {
     const asked = requested !== lastRequest.current
@@ -390,14 +385,11 @@ export const OfflineSync = () => {
     const sync = async () => {
       setStatus({ done: 0, kind: 'saving', total: 0 })
       try {
-        // Signed out keeps the list too: an expired session is not a choice to drop the songs. Sign Out clears it
         let mine = readMySongs()
-        if (account === 'signed-in') {
-          try {
-            mine = await fetchMySongs()
-          } catch {
-            // Keeps the list from the last sync
-          }
+        try {
+          mine = await fetchMySongs()
+        } catch {
+          // Keeps the list from the last sync
         }
         writeJson(MINE_KEY, mine)
         // Bookmarks and recent songs carry their titles, for a song whose info row is missing; a later entry
@@ -416,8 +408,9 @@ export const OfflineSync = () => {
     const timer = setTimeout(
       () => {
         // Offline songs come with an account (2026-10-27). A guest saves nothing new; songs this device saved
-        // before stay readable, and a sign-in brings them back in line
-        if (online && !isPending && account === 'signed-in') {
+        // before stay readable, and a sign-in brings them back in line. An expired session keeps the list: it is not
+        // a choice to drop the songs, Sign Out is
+        if (online && signedIn) {
           runOnce(sync)
         }
       },
@@ -426,6 +419,6 @@ export const OfflineSync = () => {
     return () => {
       clearTimeout(timer)
     }
-  }, [online, isPending, account, favourites, history, queryClient, requested])
+  }, [online, signedIn, favourites, history, queryClient, requested])
   return null
 }

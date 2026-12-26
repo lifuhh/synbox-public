@@ -1,15 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { adminClient, jwtClient } from 'better-auth/client/plugins'
 import { createAuthClient } from 'better-auth/react'
-import { useAtomValue } from 'jotai'
+import { getDefaultStore, useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { z } from 'zod'
 
 import { toast } from '@/components/ui/use-toast'
 import { guestSongSpentAtom } from '@/lib/account-prompts'
 import { DEVICE_HEADER, deviceTraits } from '@/lib/device-traits'
+import { libraryOwnerAtom } from '@/lib/library/store'
+import { queryClient } from '@/lib/react-query/query-client'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 import { BE_ADDRESS, VIA_WORKER } from '@/lib/synbox-flask/address'
+
+import { isSignedIn, resolveAccount, seenAccount } from './account-state'
+import type { Account, DeviceMemory } from './account-state'
 
 // Same origin: Netlify (and the dev server) pass /api/auth/* and /api/me to the auth Worker, so its
 // session cookie is first-party on synbox.io
@@ -57,14 +62,7 @@ const meSchema = z.object({
 export type Quota = z.infer<typeof quotaSchema>
 export type SongRequest = z.infer<typeof songRequestSchema>
 export type Me = z.infer<typeof meSchema>
-
-// The last answer from /api/me, for code outside React (start-generation.tsx asks whether this is a guest)
-let knownMe: Me | null = null
-
-// True only once /api/me answered that nobody is signed in
-export const knownGuest = () => knownMe !== null && knownMe.user === null
-
-export const knownQuota = () => knownMe?.quota ?? null
+export type SignedInMe = Me & { user: NonNullable<Me['user']> }
 
 // This browser's last answer from /api/me while someone was signed in, or nothing for a guest. The page draws the
 // account from it before /api/me answers (about a second into a phone's load) instead of a guest's page that
@@ -73,12 +71,12 @@ const LAST_ME_KEY = 'synboxLastMe'
 // Held only the picture's URL, before the whole answer was kept (2026-10-29)
 const OLD_LAST_ACCOUNT_KEY = 'synboxLastAccount'
 
-const rememberedMe = (): Me | null => {
+const rememberedMe = (): SignedInMe | null => {
   try {
     const stored = localStorage.getItem(LAST_ME_KEY)
     const parsed =
       stored === null ? null : meSchema.safeParse(JSON.parse(stored))
-    return parsed?.success === true && parsed.data.user !== null
+    return parsed?.success === true && isSignedIn(parsed.data)
       ? parsed.data
       : null
   } catch {
@@ -97,21 +95,6 @@ const signedInHint = () => {
   }
 }
 
-// Who to draw before /api/me answers: the account this browser last saw, else, while the session cookie is there,
-// an account not yet known (no name, picture or quota), else a guest (null)
-const rememberedAccount = (): Me | 'unknown' | null =>
-  rememberedMe() ?? (signedInHint() ? 'unknown' : null)
-
-export const lastAccount = (): { image: string | null } | null => {
-  const account = rememberedAccount()
-  if (account === null) {
-    return null
-  }
-  return {
-    image: account === 'unknown' ? null : (account.user?.image ?? null),
-  }
-}
-
 const rememberAccount = (me: Me) => {
   try {
     localStorage.removeItem(OLD_LAST_ACCOUNT_KEY)
@@ -125,14 +108,16 @@ const rememberAccount = (me: Me) => {
   }
 }
 
-export const fetchMe = async (): Promise<Me> => {
-  const response = await fetch('/api/me', { credentials: 'same-origin' })
+const fetchMe = async ({ signal }: { signal: AbortSignal }): Promise<Me> => {
+  const response = await fetch('/api/me', {
+    credentials: 'same-origin',
+    signal,
+  })
   if (!response.ok) {
     throw new Error(`/api/me answered ${response.status}`)
   }
   const me = meSchema.parse(await response.json())
   rememberAccount(me)
-  knownMe = me
   return me
 }
 
@@ -149,14 +134,54 @@ export const fetchMySongs = async () => {
   return mySongsSchema.parse(await response.json()).songs
 }
 
-// One retry: until it answers, everyone looks like a guest and admin pages wait
-export const useMe = () =>
-  useQuery({
-    queryFn: fetchMe,
-    queryKey: [QUERY_KEYS.GET_ME],
-    retry: 1,
-    staleTime: 60_000,
-  })
+const ME_QUERY = queryOptions({
+  queryFn: fetchMe,
+  queryKey: [QUERY_KEYS.GET_ME],
+  retry: 1,
+  staleTime: 60_000,
+})
+
+const deviceMemory = (): DeviceMemory => ({
+  hinted: signedInHint(),
+  last: rememberedMe(),
+  owner: getDefaultStore().get(libraryOwnerAtom),
+})
+
+// Who is on this device: the one answer every page reads (account-state.ts says what each state means). For what
+// they may do, useAccess
+export const useAccount = (): Account => {
+  const { data } = useQuery(ME_QUERY)
+  const owner = useAtomValue(libraryOwnerAtom)
+  const memory = useMemo(() => deviceMemory(), [])
+  return useMemo(
+    () => resolveAccount(data, { ...memory, owner }),
+    [data, memory, owner]
+  )
+}
+
+// The same, for code outside React
+export const accountNow = (): Account =>
+  resolveAccount(queryClient.getQueryData(ME_QUERY.queryKey), deviceMemory())
+
+// An account as far as this device knows, confirmed or not
+export const hasAccount = () => seenAccount(accountNow()).state === 'user'
+
+// The account's id once /api/me has confirmed it; null for anyone else and until then
+export const useSignedInId = () => {
+  const account = useAccount()
+  return account.state === 'user' ? account.me.user.id : null
+}
+
+// Whose session it is, always asked anew (or taken from an ask already on its way): another tab may have signed in to
+// another account since the last answer. Throws while there is no answer. For what must never reach another account
+export const confirmedUserId = async () => {
+  const { user } = await queryClient.query({ ...ME_QUERY, staleTime: 0 })
+  return user?.id ?? null
+}
+
+export const recheckAccount = async () => {
+  await queryClient.invalidateQueries({ queryKey: ME_QUERY.queryKey })
+}
 
 // Whether this device's one free song is spent (worker/src/guest-song.ts, asked of the generation proxy); null when
 // unknown (no answer), which counts as still there: the press finds out
@@ -190,10 +215,10 @@ export const useGuestSongUsed = (ask: boolean) =>
   }).data === true
 
 // What the person on the page may do. Browsing is open to everyone; a guest adds one song, ever, and an account
-// a few a day. `newSong` is false for a guest whose song this page saw go (useGuestSongUsed asks the device's), and for an account that
-// added today's songs.
-// `ready` is false until the sign-in check answers; until then it is whoever this browser last saw signed in
-// (rememberedAccount), else a guest. `quota` is null while the account isn't known yet
+// a few a day. `newSong` is false for a guest whose song this page saw go (useGuestSongUsed asks the device's), and
+// for an account that added today's songs. An expired session may do what a guest may: the server sees no account.
+// `ready` is false until the sign-in check answers; until then it is the last known account. `quota` is null while
+// the account isn't known yet
 export type Access =
   | { kind: 'guest'; newSong: boolean; admin: false; ready: boolean }
   | {
@@ -205,30 +230,20 @@ export type Access =
     }
 
 export const useAccess = (): Access => {
-  const { data, isPending } = useMe()
-  const remembered = useMemo(() => rememberedAccount(), [])
+  const account = useAccount()
   const spent = useAtomValue(guestSongSpentAtom)
-  const me = isPending ? remembered : (data ?? null)
-  if (me === 'unknown') {
-    return {
-      admin: false,
-      kind: 'user',
-      newSong: true,
-      quota: null,
-      ready: false,
-    }
+  const seen = seenAccount(account)
+  const ready = account.state !== 'unknown'
+  if (seen.state !== 'user') {
+    return { admin: false, kind: 'guest', newSong: !spent, ready }
   }
-  const user = me?.user ?? null
-  if (user === null || me?.quota === undefined) {
-    return { admin: false, kind: 'guest', newSong: !spent, ready: !isPending }
-  }
-  const { quota } = me
+  const quota = seen.me?.quota ?? null
   return {
-    admin: user.role === 'admin',
+    admin: seen.me?.user.role === 'admin',
     kind: 'user',
-    newSong: quota.limit === null || quota.used < quota.limit,
+    newSong: quota === null || quota.limit === null || quota.used < quota.limit,
     quota,
-    ready: !isPending,
+    ready,
   }
 }
 
@@ -274,9 +289,9 @@ export const requestText = (request: SongRequest | null | undefined) => {
 }
 
 // Sends the browser's time zone when the account's day follows another one, so "midnight" is the listener's
-export const syncTimeZone = async (me: Me) => {
+export const syncTimeZone = async (me: SignedInMe) => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  if (me.user === null || zone === '' || me.timeZone === zone) {
+  if (zone === '' || me.timeZone === zone) {
     return false
   }
   const response = await fetch('/api/me/time-zone', {
@@ -365,7 +380,22 @@ export const backendToken = async (): Promise<string | null> => {
   }
 }
 
-export const signOut = async () => {
+// Asks the server to end the session; whether it did. Sign Out itself is sign-out.ts
+export const endSession = async () => {
+  try {
+    const { error } = await authClient.signOut()
+    return error === null
+  } catch {
+    return false
+  }
+}
+
+// After the session ended by choice: nobody is signed in, without asking. A check still on its way is dropped, so its
+// answer can't bring the account back
+export const forgetAccount = async () => {
+  await queryClient.cancelQueries({ queryKey: ME_QUERY.queryKey })
+  const nobody: Me = { user: null }
   cachedToken = null
-  await authClient.signOut()
+  rememberAccount(nobody)
+  queryClient.setQueryData(ME_QUERY.queryKey, nobody)
 }

@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import {
   CircleQuestionMarkIcon,
   EllipsisVerticalIcon,
@@ -13,7 +12,7 @@ import {
   SparklesIcon,
   UserIcon,
 } from 'lucide-react'
-import { lazy, Suspense, useId, useMemo, useState } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -39,19 +38,18 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { openRequestMore } from '@/lib/account-prompts'
+import { seenAccount } from '@/lib/account-state'
 import {
   SONGS_A_DAY,
-  lastAccount,
   signInWithGoogle,
-  signOut,
   songsLeftText,
-  useMe,
+  useAccount,
 } from '@/lib/auth'
+import type { SignedInMe } from '@/lib/auth'
 import { WRITE_HINTS } from '@/lib/feedback'
-import { forgetMySongs } from '@/lib/offline/sync'
 import { useInstallMethod } from '@/lib/pwa'
-import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 import { newTabHandlers } from '@/lib/selectable-links'
+import { signOut } from '@/lib/sign-out'
 import { useWhatsNew, whatsNewPath } from '@/lib/whats-new'
 import { cn } from '@/utils/cn'
 
@@ -143,17 +141,14 @@ const SignInButton = () => {
 // what this browser had last time (the account button with the picture it had, or Sign In), and fades over only
 // when the answer turns out different
 const ProfileTrigger = ({
-  user,
-  pending,
+  signedIn,
+  image,
 }: {
-  user: { image: string | null } | null
-  pending: boolean
+  signedIn: boolean
+  image: string | null
 }) => {
-  const remembered = useMemo(() => lastAccount(), [])
-  const account = pending ? remembered : user
-  const slot = account === null ? 'guest' : 'account'
+  const slot = signedIn ? 'account' : 'guest'
   const [shownSlot, setShownSlot] = useState(slot)
-  const image = account?.image ?? null
   return (
     <span
       key={slot}
@@ -192,6 +187,24 @@ const ProfileTrigger = ({
   )
 }
 
+// Who is signed in, over the account's menu; nothing for a guest or an account not yet known
+const AccountSummary = ({ me }: { me: SignedInMe | null }) =>
+  me === null ? null : (
+    <div className='flex flex-col gap-0.5 px-2 pt-1.5 pb-2'>
+      <p className='truncate text-sm font-medium'>{me.user.name}</p>
+      <p
+        title={me.user.email}
+        className='truncate text-xs text-muted-foreground'>
+        {me.user.email}
+      </p>
+      {me.quota && (
+        <p className='pt-1 text-xs text-muted-foreground'>
+          {songsLeftText(me.quota)}
+        </p>
+      )}
+    </div>
+  )
+
 const ProfileButtonDropdown = () => {
   const install = useInstallMethod()
   // Mounted from its first opening on, so it can animate closed
@@ -199,45 +212,26 @@ const ProfileButtonDropdown = () => {
   const [contact, setContact] = useState<'closed' | 'open' | null>(null)
   const [feedback, setFeedback] = useState<'closed' | 'open' | null>(null)
   const hintId = useId()
-  const queryClient = useQueryClient()
   const whatsNew = useWhatsNew()
   const showGenerated = useShowGenerated()
-  const { data: me, isPending } = useMe()
+  const seen = seenAccount(useAccount())
+  const signedIn = seen.state === 'user'
+  const me = signedIn ? seen.me : null
   const user = me?.user ?? null
-
-  const handleSignOut = async () => {
-    await signOut()
-    forgetMySongs()
-    await queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.GET_ME] })
-  }
 
   return (
     <>
       {/* Non-modal, as every menu here: a modal one stops presses reaching the layers under it, so a Notifications
           panel left open would never hear the press that opened this and stay open beside it */}
       <DropdownMenu modal={false}>
-        <ProfileTrigger user={user} pending={isPending} />
+        <ProfileTrigger signedIn={signedIn} image={user?.image ?? null} />
         {/* As wide as its longest line, within a floor and a ceiling: a long name or email truncates. Privacy and
             Terms live in the footers of Home, About and the policies themselves, not here */}
         <DropdownMenuContent
           align='end'
           sideOffset={10}
           className='w-max max-w-64 min-w-44 overflow-auto'>
-          {user ? (
-            <div className='flex flex-col gap-0.5 px-2 pt-1.5 pb-2'>
-              <p className='truncate text-sm font-medium'>{user.name}</p>
-              <p
-                title={user.email}
-                className='truncate text-xs text-muted-foreground'>
-                {user.email}
-              </p>
-              {me?.quota && (
-                <p className='pt-1 text-xs text-muted-foreground'>
-                  {songsLeftText(me.quota)}
-                </p>
-              )}
-            </div>
-          ) : null}
+          <AccountSummary me={me} />
           <DropdownMenuGroup>
             <DropdownMenuItem asChild className='cursor-pointer'>
               <Link to={whatsNewPath()}>
@@ -246,7 +240,7 @@ const ProfileButtonDropdown = () => {
                 {whatsNew.unread && <NewDot className='ml-2' />}
               </Link>
             </DropdownMenuItem>
-            {user !== null && (
+            {signedIn && (
               <DropdownMenuItem asChild className='cursor-pointer'>
                 <Link to={GENERATED_SONGS_PATH} onClick={showGenerated}>
                   <MicVocalIcon className='mr-2 size-5 shrink-0' />
@@ -317,13 +311,13 @@ const ProfileButtonDropdown = () => {
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
-          {user ? (
+          {signedIn ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className='cursor-pointer'
                 onClick={() => {
-                  void handleSignOut()
+                  void signOut()
                 }}>
                 <LogOutIcon className='mr-2 size-5 shrink-0' />
                 <span>Sign Out</span>

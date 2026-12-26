@@ -116,3 +116,25 @@ export const libraryOps = (library: Library, now: number): LibraryOp[] => [
     playlist,
   })),
 ]
+
+// The library on this device, whose it is (null: a guest's) and its changes not yet sent to that account
+export interface DeviceLibrary {
+  owner: string | null
+  library: Library
+  outbox: LibraryOp[]
+}
+
+// What the device holds once `userId` is confirmed signed in. A guest's library is queued to merge into the account;
+// its own account finds everything as it left it, unsent changes included; another account finds nothing of the last
+export const claimLibrary = (
+  device: DeviceLibrary,
+  userId: string,
+  now: number
+): DeviceLibrary => {
+  if (device.owner === userId) {
+    return device
+  }
+  return device.owner === null
+    ? { ...device, outbox: libraryOps(device.library, now), owner: userId }
+    : { library: emptyLibrary, outbox: [], owner: userId }
+}

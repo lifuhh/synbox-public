@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { z } from 'zod'
 
-import { useMe } from '@/lib/auth'
+import { useSignedInId } from '@/lib/auth'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 
 const fixSchema = z.object({
@@ -65,12 +65,11 @@ const send = async (mark: Mark, fixes: readonly Fix[]) => {
   }
 }
 
-// Fetched on load and whenever the app comes back to the front, like the account itself (useMe); the app polls
+// Fetched on load and whenever the app comes back to the front, like the account itself (useAccount); the app polls
 // nothing on a timer, so neither does this. A guest has none
 export const useReportFixes = () => {
   const queryClient = useQueryClient()
-  const { data: me } = useMe()
-  const userId = me?.user?.id ?? null
+  const userId = useSignedInId()
   const { data } = useQuery({
     enabled: userId !== null,
     queryFn: fetchFixes,

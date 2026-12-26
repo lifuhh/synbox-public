@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useMe } from '@/lib/auth'
+import { useAccess } from '@/lib/auth'
 import { MESSAGE_MAX, sendFeedback, SUBJECT_MAX } from '@/lib/feedback'
 import type { FeedbackResult } from '@/lib/feedback'
 import { cn } from '@/utils/cn'
@@ -112,8 +112,8 @@ const FeedbackForm = ({
 }
 
 // Send Feedback: about the app (a bug, an idea, something confusing), answered in the app when it is resolved. Contact
-// Me (contact-dialog.tsx) is for talking to the owner, answered by email. Open to guests; nothing until the session
-// is known, so an account never sees the guest's version first
+// Me (contact-dialog.tsx) is for talking to the owner, answered by email. Open to guests. Until the sign-in check
+// answers it is the last known account's version
 export const FeedbackDialog = ({
   open,
   onOpenChange,
@@ -121,7 +121,7 @@ export const FeedbackDialog = ({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) => {
-  const { data: me, isPending } = useMe()
+  const { kind } = useAccess()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className='max-w-md'>
@@ -130,9 +130,9 @@ export const FeedbackDialog = ({
           <DialogDescription>Tell me what to fix or add</DialogDescription>
         </DialogHeader>
         {/* A fresh form each opening: sent feedback, or the last choice of Send Anonymously, doesn't come back */}
-        {open && !isPending && (
+        {open && (
           <FeedbackForm
-            signedIn={(me?.user ?? null) !== null}
+            signedIn={kind === 'user'}
             onDone={() => {
               onOpenChange(false)
             }}

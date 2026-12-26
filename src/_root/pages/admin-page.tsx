@@ -92,7 +92,7 @@ import type {
   SignalFlag,
   SongsBy,
 } from '@/lib/admin-console'
-import { SONGS_A_DAY, useAccess, useMe } from '@/lib/auth'
+import { SONGS_A_DAY, useAccess, useSignedInId } from '@/lib/auth'
 import { isStageId, overallAt, stepOf } from '@/lib/generation/plan'
 import { applyWaitingUpdate } from '@/lib/pwa'
 import {
@@ -873,7 +873,7 @@ const UsersTableFrame = ({ children }: { children: ReactNode }) => (
 const UsersTable = ({ query }: { query: string }) => {
   const { data: users, error, refetch } = useAdminUsers()
   const { data: settings } = useAdminSettings()
-  const { data: me } = useMe()
+  const myId = useSignedInId()
   if (error !== null) {
     return (
       <LoadError
@@ -910,7 +910,7 @@ const UsersTable = ({ query }: { query: string }) => {
   }
   const rows = found.map((user) => ({
     defaultLimit: settings.limits.user,
-    isSelf: user.id === me?.user?.id,
+    isSelf: user.id === myId,
     user,
   }))
   return (
