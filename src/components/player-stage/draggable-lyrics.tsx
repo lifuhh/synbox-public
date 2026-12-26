@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import {
   lyricsAnchorAtom,
   lyricsAnchorPortraitAtom,
-  lyricsPositionsDraggedAtom,
   lyricsStylePanelAtom,
 } from '@/context/atoms'
 import { usePortrait } from '@/hooks/use-media-query'
@@ -105,6 +104,8 @@ interface DraggableLyricsProps {
   wide?: boolean
   // Where the block's place is saved, when not the lyrics' own (Two Lines' translation keeps its own)
   anchorAtom?: WritableAtom<number, [number], void>
+  // Where this screen draws the block, when it can't be its saved place
+  drawnAt?: number
   // Whether the block keeps clear of the home indicator; a block at the top of the stage has nothing to clear
   lifts?: boolean
   // Karaoke Style's translation and rows, which dock together when one is let go over the other: `over` says whether
@@ -205,7 +206,7 @@ export const floorTrackOf = (handle: HTMLElement) => {
 }
 
 // The anchor that puts a block's handle's top at `top` within the layer, at the handle's height now: the share of
-// its track, by its top or, floor-anchored, by its floor
+// its track, by its top or, floor-anchored, by its floor. Under 0 or over 1, its room ends short of `top`
 export const anchorForTop = (
   handle: HTMLElement,
   layer: HTMLElement,
@@ -215,10 +216,10 @@ export const anchorForTop = (
   const floor = block ? floorOf(block) : null
   if (floor) {
     const moved = top - offsetIn(handle, layer)
-    return clamp01((floor.at + moved - floor.track.base) / floor.track.free)
+    return (floor.at + moved - floor.track.base) / floor.track.free
   }
   const track = handleTrack(handle, layer)
-  return track ? clamp01((top - track.base) / track.free) : null
+  return track ? (top - track.base) / track.free : null
 }
 
 // `anchor` is where the viewer put the lyrics (0 = top, 1 = bottom of their
@@ -239,6 +240,7 @@ export const DraggableLyrics = ({
   colors,
   wide = false,
   anchorAtom,
+  drawnAt,
   lifts = true,
   dock,
   targeted = false,
@@ -252,14 +254,13 @@ export const DraggableLyrics = ({
   const [savedAnchor, setSavedAnchor] = useAtom(anchorAtom ?? lyricsAnchor)
   // Where the block follows the pointer during a drag; saved on the drop, not on every move
   const [dragAnchor, setDragAnchor] = useState<number | null>(null)
-  const anchor = dragAnchor ?? savedAnchor
+  const anchor = dragAnchor ?? drawnAt ?? savedAnchor
   const dragging = dragAnchor !== null
   // Whether the block, where the drag has it now, is over the rows (dock only)
   const [over, setOver] = useState(false)
   const blockRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragStart | null>(null)
   const setStylePanel = useSetAtom(lyricsStylePanelAtom)
-  const setDragged = useSetAtom(lyricsPositionsDraggedAtom)
 
   // A drag cut off by leaving the page must not keep the controls hidden
   const layoutRef = useRef(layout)
@@ -341,10 +342,8 @@ export const DraggableLyrics = ({
       return
     }
     if (drag.moved) {
-      // Where it was dropped is its place; dropped over the rows, it docks under them. The listener moved it, so
-      // Lyrics Style offers Reset Positions
+      // Where it was dropped is its place; dropped over the rows, it docks under them
       setSavedAnchor(anchor)
-      setDragged(true)
       setDragAnchor(null)
       if (dock) {
         // Where it was let go, not as of the last move

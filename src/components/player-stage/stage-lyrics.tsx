@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import type { ReactNode, Ref, RefObject } from 'react'
 import {
   useCallback,
@@ -22,6 +22,7 @@ import {
   fontSizeMultiplierAtom,
   lyricsFontSizeTwoLinesAtom,
   lyricsCustomHueAtom,
+  lyricsLayoutSwitchesAtom,
   lyricsScreenSizesAtom,
   lyricsThemeIdAtom,
   lyricsTwoLinesAtom,
@@ -30,7 +31,7 @@ import {
   translationIsEnglishAtom,
   translationVisibilityAtom,
   lyricsTranslationAnchorAtom,
-  lyricsPositionsDraggedAtom,
+  rowsHeldAtAtom,
   lyricsAnchorAtom,
   lyricsAnchorPortraitAtom,
   translationDockedAtom,
@@ -50,6 +51,7 @@ import {
 import type { TimedLyrics } from '@/lib/lyrics-document'
 import { parseLyricsDocument } from '@/lib/lyrics-document'
 import {
+  DEFAULT_LYRICS_STYLE,
   lyricsScaleOn,
   rowsBoost,
   SCREEN_SIZE_MAX,
@@ -83,8 +85,9 @@ import {
   swallowNextClick,
 } from './draggable-lyrics'
 import type { StageLayout } from './player-stage'
-import type { Span } from './two-line-layout'
+import type { KeptPlace, RowsLayout, Span } from './two-line-layout'
 import {
+  keptThrough,
   outsideOf,
   overBlock,
   textSpansOf,
@@ -403,10 +406,12 @@ const dockedSlotOf = (reserve: HTMLElement) => {
   if (!(first instanceof HTMLElement && text)) {
     return 0
   }
-  const rows =
-    pixels(getComputedStyle(first).paddingTop) +
-    DOCKED_ROWS * pixels(getComputedStyle(text).lineHeight)
-  return Math.min(tallestOf(reserve), rows)
+  const pad = pixels(getComputedStyle(first).paddingTop)
+  const row = pixels(getComputedStyle(text).lineHeight)
+  // In whole rows, not the copy's own pixels: WebKit draws a row a pixel shorter with the web font than without, and
+  // the rows would move with it
+  const rows = Math.round((tallestOf(reserve) - pad) / row)
+  return pad + Math.max(0, Math.min(DOCKED_ROWS, rows)) * row
 }
 
 // The sizes fitSong tries, as the lyrics' scale times the row fit: every Two Lines size times every screen's tweak,
@@ -432,7 +437,8 @@ const FIT_IDLE_MS = 50
 // under the block and the gap between the rows.
 // The copy lays out at its own size (its --lyric-scale held at 1), so a size change, a slider drag's every step,
 // sets the rows by arithmetic on the largest size that fits; trying a size on the copy lays out every line of the
-// song. `measure` runs when the stage, the song's lines or the fonts change. The rows need only one try when the
+// song. `measure` runs at once, so the rows' first frame is drawn at the size they keep, and when the stage, the
+// song's lines or the fonts change. The rows need only one try when the
 // current size fits; the rest of the search runs one try at a time while nothing waits, or at once for a larger
 // size that needs it.
 // What a try measures (the tallest line and the gap at a size) doesn't depend on the room, so it is kept per size
@@ -443,6 +449,7 @@ const fitSong = (
   grid: HTMLElement,
   lines: HTMLElement,
   reserve: HTMLElement,
+  scale: number,
   // The song's shortest line at the size the rows get (-1 before it is measured): the upper line's home is one
   // above the lower one (TwoRows)
   onShortest: (shortest: number) => void
@@ -454,7 +461,7 @@ const fitSong = (
   const lift = block?.nextElementSibling
   // The spacer over the block keeps its least height too (DraggableLyrics' EDGE), at the top of the room
   const spacer = block?.previousElementSibling
-  let scale = 1
+  let shownScale = scale
   // The largest size known to fit and the smallest known not to; `steps` halvings of the gap remain
   let fitting = Number.POSITIVE_INFINITY
   let failing = Number.POSITIVE_INFINITY
@@ -474,7 +481,7 @@ const fitSong = (
   const apply = () => {
     grid.style.setProperty(
       '--row-fit',
-      String(Math.min(1, Math.max(ROW_FIT_FLOOR, fitting / scale)))
+      String(Math.min(1, Math.max(ROW_FIT_FLOOR, fitting / shownScale)))
     )
     onShortest(shortestLine)
   }
@@ -496,7 +503,7 @@ const fitSong = (
     // Which line is shortest barely moves between nearby sizes: the last size tried that fits and could be shown, or
     // any while none does. A size above the viewer's is only tried, never shown (I0wRx6C758o: the rows were sized for
     // a line that wraps tallest only at the largest size)
-    if ((fit && size <= scale) || shortestLine < 0) {
+    if ((fit && size <= shownScale) || shortestLine < 0) {
       shortestLine = tallest.shortest
     }
     return fit
@@ -622,15 +629,15 @@ const fitSong = (
       slot
     // The docked translation's place under the floor, the same whatever it says: a longer one never moves the rows
     area.style.setProperty('--docked-h', `${slot}px`)
-    if (fits(scale)) {
-      fitting = scale
+    if (fits(shownScale)) {
+      fitting = shownScale
       failing = Number.POSITIVE_INFINITY
       // The top of the range first, then the halvings
       steps = FIT_STEPS + 1
       refineLater()
     } else {
       fitting = FIT_RANGE.min
-      failing = scale
+      failing = shownScale
       steps = FIT_STEPS
       settle()
     }
@@ -653,9 +660,10 @@ const fitSong = (
     observer.observe(layer)
   }
   document.fonts.addEventListener('loadingdone', measure)
+  measure()
   return {
     setScale: (next: number) => {
-      scale = next
+      shownScale = next
       // A docked translation's place grows and shrinks with the size, and the room with it
       const roomMoved = reserve.childElementCount > 0 && resizeSlot()
       if (!roomMoved && next > fitting && steps > 0) {
@@ -667,7 +675,9 @@ const fitSong = (
       clearTimeout(resized)
       resized = setTimeout(() => {
         if (steps === 0) {
-          fits(Math.max(ROW_FIT_FLOOR * scale, Math.min(scale, fitting)))
+          fits(
+            Math.max(ROW_FIT_FLOOR * shownScale, Math.min(shownScale, fitting))
+          )
           apply()
         } else {
           clearTimeout(idle)
@@ -744,6 +754,7 @@ const TwoRows = ({
   const lowerRef = useRef<HTMLDivElement>(null)
   const fitRef = useRef<ReturnType<typeof fitSong> | null>(null)
   const [songShortest, setSongShortest] = useState(-1)
+  const firstScale = useRef(scale)
   useLayoutEffect(() => {
     const fit =
       gridRef.current && linesRef.current && reserveRef.current
@@ -751,6 +762,7 @@ const TwoRows = ({
             gridRef.current,
             linesRef.current,
             reserveRef.current,
+            firstScale.current,
             setSongShortest
           )
         : null
@@ -841,6 +853,7 @@ const TwoRows = ({
         {/* Unseen, a one-row pair: the upper line's home over the lower one */}
         <div
           ref={homeRef}
+          data-rows-home
           aria-hidden
           className='invisible absolute bottom-0 left-0 lyric-stagger-start'>
           {shortest >= 0 && roomOf(shortest)}
@@ -870,7 +883,11 @@ const TwoRows = ({
       </div>
       <div
         aria-hidden
-        className='pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden [--row-fit:1]'>
+        // The type at the rows' own size, not shrunk with them: the copies' room above is in em
+        className={cn(
+          'pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden [--row-fit:1]',
+          STAGGER_SIZE.japanese
+        )}>
         <div ref={reserveRef} data-docked-reserve>
           {songTranslations}
         </div>
@@ -892,6 +909,7 @@ const StaggerTranslation = ({
   dock,
   targeted,
   placing,
+  drawnAt,
 }: {
   children: ReactNode
   layout: StageLayout
@@ -900,6 +918,7 @@ const StaggerTranslation = ({
   dock: Dock
   targeted: boolean
   placing: boolean
+  drawnAt: number
 }) => (
   <div data-lyric-translation className='lyric-stagger-translation-area'>
     <DraggableLyrics
@@ -907,6 +926,7 @@ const StaggerTranslation = ({
       scale={scale}
       colors={colors}
       anchorAtom={lyricsTranslationAnchorAtom}
+      drawnAt={drawnAt}
       dock={dock}
       targeted={targeted}
       eases={!placing}
@@ -928,8 +948,6 @@ const TORN_SCALE = 1.05
 // docked-translation). A pulled translation stops under the rows with the whole card clear of them, not only its text
 const LIFT_OFFSET_EM = 0.15
 const TORN_OUTLINE_PX = 2
-// How long after Karaoke Style is switched the rows keep their centre while their size settles
-const SETTLE_HOLD_MS = 1000
 const TAP_SLOP_PX = { mouse: 4, touch: 10 }
 
 // The least gap kept between the translation placed on its own and the rows' block: like DraggableLyrics' EDGE, a
@@ -1301,48 +1319,33 @@ const translationOf = (
     />
   ) : undefined
 
-// The translation on its own (`handle`), watched as it wraps taller or shorter, as it first shows, and as the rows'
-// lines change: over the rows' block, it is set just outside it, on the nearer side with room (`place`: its new
-// anchor), or, with room on neither side (a layout saved overlapped), docked (`dock`). The two never stay overlapped,
-// so neither covers the other's grab. The rows never move for it
-const keepOutOfBlock = (
+// The anchor that takes the translation on its own (`handle`, drawn at `anchor`) out of the rows' block, just past it
+// on the nearer side with room; null with room on neither side, undefined where it stands clear already. The two
+// never stay overlapped, so neither covers the other's grab. The rows never move for it
+const clearOfBlock = (
   layer: HTMLElement,
   handle: HTMLElement,
-  place: (anchor: number) => void,
-  dock: () => void
-) => {
-  const observer = new ResizeObserver(() => {
-    const block = blockAreaOf(layer, handle)
-    const track = roomOf(handle, layer)
-    if (!(block && track) || handle.offsetHeight === 0) {
-      return
-    }
-    const top = offsetIn(handle, layer)
-    if (top >= block.bottom || top + handle.offsetHeight <= block.top) {
-      return
-    }
-    const placed = outsideOf(
-      top,
-      handle.offsetHeight,
-      block,
-      track.room,
-      clearGap(layer.clientHeight)
-    )
-    if (placed === null) {
-      dock()
-      return
-    }
-    place(clamp01((placed - track.base) / track.free))
-  })
-  observer.observe(handle)
-  for (const watched of layer.querySelectorAll(
-    '[data-lyric-rows-area] [data-lyrics-style-toggle], [data-lyric-rows-area] [data-lyric-row]'
-  )) {
-    observer.observe(watched)
+  anchor: number
+): number | null | undefined => {
+  const block = blockAreaOf(layer, handle)
+  const track = roomOf(handle, layer)
+  const height = handle.offsetHeight
+  if (!(block && track) || height === 0) {
+    return undefined
   }
-  return () => {
-    observer.disconnect()
+  // Where its anchor puts it, not where it is: it may be easing there
+  const top = Math.min(track.room.bottom, track.base + anchor * track.free)
+  if (top >= block.bottom || top + height <= block.top) {
+    return undefined
   }
+  const placed = outsideOf(
+    top,
+    height,
+    block,
+    track.room,
+    clearGap(layer.clientHeight)
+  )
+  return placed === null ? null : clamp01((placed - track.base) / track.free)
 }
 
 // Calls `read` when any of `boxes` resizes; returns the cleanup
@@ -1368,142 +1371,121 @@ const watchRows = (layer: HTMLElement, rows: HTMLElement, read: () => void) => {
   }
 }
 
-// Whether Karaoke Style's translation is docked under the rows (one choice for every song), whether a drag has it
-// over the rows' block right now (where letting go docks it), and placing it on its own again. The rows' block is the
-// same docked or not: it keeps the docked translation's place under the rows either way, in a room that doesn't
-// change, so docking and undocking (a drag, the switch, another device) never move the rows; the translation goes to
-// them, or leaves them. Only Karaoke Style switched, or the translation shown or hidden, changes the rows' room: then
-// the rows keep where they were
+// Calls `read` when the rows' block or the translation on its own may stand elsewhere, resized or not; returns the
+// cleanup. The spacer under the block is the height of the rows' floor (globals.css › lyrics-floor), so whatever moves
+// the floor resizes it; the upper line's floor, the fit and the docked place are written as styles. A move that eases
+// is read at its end: on their way the rows may only pass over the translation
+const watchPlaces = (
+  layer: HTMLElement,
+  handle: HTMLElement,
+  read: () => void
+) => {
+  const area = layer.querySelector('[data-lyric-rows-area]')
+  const under = area?.querySelector(
+    '.player-lyrics-overlay'
+  )?.nextElementSibling
+  const pair = area?.querySelector('[data-lyric-floor]')?.parentElement
+  const room = handle.closest('.player-lyrics-overlay')?.parentElement
+  if (!(area && under && pair && room)) {
+    return watchResize([handle], read)
+  }
+  const moved = () => {
+    if (under.getAnimations().length === 0) {
+      read()
+    }
+  }
+  const styles = new MutationObserver(moved)
+  for (const styled of [area, pair]) {
+    styles.observe(styled, { attributeFilter: ['style'] })
+  }
+  under.addEventListener('transitionend', read)
+  const unwatch = watchResize(
+    [
+      handle,
+      room,
+      under,
+      ...area.querySelectorAll('[data-lyrics-style-toggle], [data-lyric-row]'),
+    ],
+    moved
+  )
+  return () => {
+    unwatch()
+    styles.disconnect()
+    under.removeEventListener('transitionend', read)
+  }
+}
+
+// The rows' place in each layout the listener has switched between, for the visit: the next song has it too
+const keptPlaceAtom = atom<KeptPlace | null>(null)
+
+const rowsLayoutOf = (twoLines: boolean, translated: boolean): RowsLayout => {
+  if (!twoLines) {
+    return 'line'
+  }
+  return translated ? 'translated' : 'rows'
+}
+
+// Where Karaoke Style's rows and translation stand on this screen, from the listener's saved places, and what docks the
+// two. Saved is only what the listener does: a drop (DraggableLyrics), docking and undocking, a switch of the layout.
+// What this screen can fit is worked out from that and drawn, never saved (`rowsAt`, `translationAt`, `docked`): a
+// phone's room must not become the desktop's place, nor a shared link's the viewer's.
+// The rows' block is the same docked or not: it keeps the docked translation's place under the rows either way, in a
+// room that doesn't change, so docking and undocking never move the rows; the translation goes to them, or leaves them
 const useTranslationDock = (
   layerRef: RefObject<HTMLDivElement | null>,
   translated: boolean,
   twoLines: boolean,
+  scale: number,
   // The sung line, -1 between lines (no rows drawn)
   active: number
 ) => {
-  const room: RowsRoom = translated ? 'translated' : 'none'
   const rowsShown = twoLines && active >= 0
-  const [docked, setDocked] = useAtom(translationDockedAtom)
-  const setAnchor = useSetAtom(lyricsTranslationAnchorAtom)
-  const setDragged = useSetAtom(lyricsPositionsDraggedAtom)
-  // Subscribed, not only set: a new anchor re-reads the rows' place below after they move
-  const [rowsAnchor, setRowsAnchor] = useAtom(
-    usePortrait() ? lyricsAnchorPortraitAtom : lyricsAnchorAtom
+  const [savedDocked, setDocked] = useAtom(translationDockedAtom)
+  const [savedAnchor, setAnchor] = useAtom(lyricsTranslationAnchorAtom)
+  const portrait = usePortrait()
+  const [savedRows, setSavedRows] = useAtom(
+    portrait ? lyricsAnchorPortraitAtom : lyricsAnchorAtom
   )
   const [offered, setOffered] = useState(false)
   // The rows dragged over the translation on its own: it is drawn as their drop target
   const [rowsOffered, setRowsOffered] = useState(false)
-  // The rows' handle's top and height at the last render, in layout units, which a page turned by Lock Landscape
-  // keeps
-  const rowsAt = useRef<{ top: number; height: number } | null>(null)
+  // While a block is put somewhere at once: no ease from its old place
+  const [placing, setPlacing] = useState(false)
+  useEffect(() => {
+    const frame = placing
+      ? requestAnimationFrame(() => {
+          setPlacing(false)
+        })
+      : 0
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [placing])
+
+  // The translation on its own, set aside from the rows' block where its saved place is over it: the anchor it is
+  // drawn at instead, or null with no room on either side, where it is drawn docked. It stays there while its saved
+  // place, the size and the stage are the same, so a line that wraps shorter doesn't send it back mid-song
+  const [stage, setStage] = useState('')
+  const seat = `${savedAnchor} ${scale} ${stage}`
+  const [aside, setAside] = useState<{
+    seat: string
+    anchor: number | null
+  } | null>(null)
+  const here = aside?.seat === seat ? aside : null
+  const docked = savedDocked || here?.anchor === null
+  const translationAt = here?.anchor ?? savedAnchor
+  useLayoutEffect(() => {
+    const layer = layerRef.current
+    const read = () => {
+      setStage(layer ? `${layer.clientWidth}x${layer.clientHeight}` : '')
+    }
+    read()
+    return layer ? watchResize([layer], read) : undefined
+  }, [layerRef])
+
   // Pulled off, the centre of its text where it was let go: placed there once it is back in its room, before paint,
   // as its room wraps it differently from the rows' width
   const drop = useRef<number | null>(null)
-  // While it is being placed there: no ease from its old place
-  const [placing, setPlacing] = useState(false)
-  // While the rows settle after Karaoke Style is switched, the centre they keep
-  const holdCentre = useRef<{ centre: number; until: number } | null>(null)
-  const holdWhileSettling = useCallback(
-    (layer: HTMLElement, rows: HTMLElement) => {
-      const observer = new ResizeObserver(() => {
-        const hold = holdCentre.current
-        if (hold === null || performance.now() > hold.until) {
-          holdCentre.current = null
-          return
-        }
-        const anchor = anchorForTop(
-          rows,
-          layer,
-          hold.centre - rows.offsetHeight / 2
-        )
-        if (anchor !== null) {
-          setRowsAnchor(anchor)
-        }
-      })
-      observer.observe(rows)
-      return () => {
-        observer.disconnect()
-      }
-    },
-    [setRowsAnchor]
-  )
-  // The rows' room (and the layout) at the last render: a change of either keeps the rows where they were
-  const was = useRef({ room, twoLines })
-  useLayoutEffect(() => {
-    const layer = layerRef.current
-    const rows = layer && rowsHandleOf(layer)
-    const before = was.current
-    was.current = { room, twoLines }
-    const at = rowsAt.current
-    if (
-      (before.room === room && before.twoLines === twoLines) ||
-      !(layer && rows) ||
-      at === null
-    ) {
-      return
-    }
-    // Switching Karaoke Style on or off swaps one line's block for two rows of another height: the block keeps its
-    // centre, so the sung line stays about where it was. Showing or hiding the translation keeps the rows' top
-    const switched = before.twoLines !== twoLines
-    const target = switched
-      ? at.top + at.height / 2 - rows.offsetHeight / 2
-      : at.top
-    const anchor = anchorForTop(rows, layer, target)
-    if (anchor === null) {
-      return
-    }
-    setRowsAnchor(anchor)
-    // Two rows settle their size a frame or more after the switch (fitSong): while they do, the block keeps the
-    // centre it had, instead of growing about its anchor
-    if (switched) {
-      holdCentre.current = {
-        centre: at.top + at.height / 2,
-        until: performance.now() + SETTLE_HOLD_MS,
-      }
-    }
-  }, [room, twoLines, layerRef, setRowsAnchor])
-  // Docked, the translation's place opens under the floor. Where there's no room for it there (the rows at the foot),
-  // the rows' anchor goes up by just enough, so they rise as it opens (globals.css › lyric-stagger-area[data-docked])
-  // and stay where they are when it is taken off again. Again after a drop or a reset while docked, and when the place
-  // or the stage resizes (the size, the first fit)
-  const roomUnderFloor = useRef(() => {
-    // Set below, after each render
-  })
-  useLayoutEffect(() => {
-    roomUnderFloor.current = () => {
-      if (!(docked && rowsShown && room !== 'none')) {
-        return
-      }
-      const layer = layerRef.current
-      const rows = layer && rowsHandleOf(layer)
-      const area = rows?.closest<HTMLElement>('[data-lyric-rows-area]')
-      const track = rows && floorTrackOf(rows)
-      if (!(area && track)) {
-        return
-      }
-      const place = pixels(
-        getComputedStyle(area).getPropertyValue('--docked-h')
-      )
-      const highest = clamp01(1 - place / track.free)
-      if (rowsAnchor > highest + 0.001) {
-        setRowsAnchor(highest)
-      }
-    }
-    roomUnderFloor.current()
-  })
-  useEffect(() => {
-    const layer = layerRef.current
-    // The place mounts with the rows
-    const slot =
-      docked && rowsShown ? layer?.querySelector('[data-docked-slot]') : null
-    return layer && slot
-      ? watchResize([layer, slot], () => {
-          roomUnderFloor.current()
-        })
-      : undefined
-  }, [layerRef, docked, rowsShown])
-  // Pulled off the rows: the translation, back in its room, stands where it was let go, outside the block (or, with
-  // no room for it outside, docks again)
   useLayoutEffect(() => {
     const centre = drop.current
     drop.current = null
@@ -1516,57 +1498,139 @@ const useTranslationDock = (
     }
     const block = blockAreaOf(layer, handle)
     const asked = centre - handle.offsetHeight / 2
-    const top =
-      block === null
-        ? asked
-        : outsideOf(
-            asked,
-            handle.offsetHeight,
-            block,
-            track.room,
-            clearGap(layer.clientHeight)
-          )
-    if (top === null) {
-      setDocked(true)
+    const top = block
+      ? outsideOf(
+          asked,
+          handle.offsetHeight,
+          block,
+          track.room,
+          clearGap(layer.clientHeight)
+        )
+      : asked
+    setAnchor(clamp01(((top ?? asked) - track.base) / track.free))
+  }, [docked, layerRef, setAnchor])
+  // While the listener drags the rows, over the translation is where letting go docks it: nothing is set aside
+  const rowsDragged = useRef(false)
+  // Set aside before paint as the rows' lines show, and again (eased) whenever either may stand elsewhere
+  useLayoutEffect(() => {
+    const layer = layerRef.current
+    const handle = layer && translationHandleOf(layer)
+    if (!(layer && handle && translated && rowsShown) || docked) {
       return
     }
-    setAnchor(clamp01((top - track.base) / track.free))
-  }, [docked, layerRef, setAnchor, setDocked])
-  useEffect(() => {
-    const frame = placing
-      ? requestAnimationFrame(() => {
-          setPlacing(false)
-        })
-      : 0
-    return () => {
-      cancelAnimationFrame(frame)
+    const keepOut = (atOnce: boolean) => {
+      const anchor = clearOfBlock(layer, handle, translationAt)
+      if (anchor !== undefined) {
+        setAside({ anchor, seat })
+        setPlacing(atOnce)
+      }
     }
-  }, [placing])
-  // Holding the rows' centre while they settle after Karaoke Style is switched (above). The rows' handle is one
-  // element for good (DraggableLyrics stays mounted across the switch)
+    keepOut(true)
+    // oxlint-disable-next-line consistent-return -- the watch's cleanup; nothing to clean up while there is nothing to keep out
+    return watchPlaces(layer, handle, () => {
+      if (!rowsDragged.current) {
+        keepOut(false)
+      }
+    })
+  }, [layerRef, translated, rowsShown, docked, translationAt, seat])
+
+  // Docked, the translation's place opens under the rows' floor. Where there's no room for it there (the rows at the
+  // foot), they rise by just enough (globals.css › lyric-stagger-area[data-docked]) and stay there when it is taken off
+  // again (translationDockedAtom)
+  const under = translated && docked
+  const [lowest, setLowest] = useState(1)
   useLayoutEffect(() => {
     const layer = layerRef.current
     const rows = layer && rowsHandleOf(layer)
-    return layer && rows ? holdWhileSettling(layer, rows) : undefined
-  }, [layerRef, holdWhileSettling])
-  // Where the rows are drawn, kept for the room effect above (it needs where they were before the room or the layout
-  // changed). Read only when something moved or resized them: their anchor, the room, the layout, a resize of the rows
-  // or the stage (full screen, a line that wraps), and the end of a move's 200ms ease (a read straight after a move
-  // can catch them mid-way). At most once a frame, after paint: a read on every render forced a layout each time
-  // (~600 offsetTop reads over 12 full-screen toggles, 2026-10-26)
+    // The place mounts with the rows
+    const slot = rows?.querySelector('[data-docked-slot]')
+    // The one-row pair whose height the floor's track starts from (floorTrackOf)
+    const home = rows?.querySelector('[data-rows-home]')
+    if (!(under && layer && rows && rowsShown && slot && home)) {
+      return
+    }
+    const read = () => {
+      const track = floorTrackOf(rows)
+      if (track) {
+        const place = pixels(
+          getComputedStyle(slot).getPropertyValue('--docked-h')
+        )
+        setLowest(clamp01(1 - place / track.free))
+      }
+    }
+    read()
+    // oxlint-disable-next-line consistent-return -- the watch's cleanup; nothing to clean up while there is no place
+    return watchResize([layer, slot, home], read)
+  }, [layerRef, under, rowsShown])
+
+  // The listener switches the layout (Karaoke Style, the translation), which changes the rows' height or their room:
+  // they keep where they stood, the centre of the block across Karaoke Style (one line's block against two rows'), the
+  // top across the translation. Rows nobody has moved stay at their start. A layout switched by anything else (another
+  // device, a shared link, full screen) draws the saved place as that layout has it
+  const layout = rowsLayoutOf(twoLines, translated)
+  const switches = useAtomValue(lyricsLayoutSwitchesAtom)
+  const [kept, setKept] = useAtom(keptPlaceAtom)
+  const rowsDrawnAt =
+    portrait || kept?.saved !== savedRows
+      ? savedRows
+      : clamp01(kept.at[layout] ?? savedRows)
+  const rowsAt = under ? Math.min(rowsDrawnAt, lowest) : rowsDrawnAt
+  const setHeldAt = useSetAtom(rowsHeldAtAtom)
+  useLayoutEffect(() => {
+    setHeldAt(rowsAt < rowsDrawnAt ? rowsAt : null)
+    return () => {
+      setHeldAt(null)
+    }
+  }, [rowsAt, rowsDrawnAt, setHeldAt])
+  // Where the rows' handle was drawn last, in layout units, which a page turned by Lock Landscape keeps
+  const stood = useRef<{ top: number; height: number } | null>(null)
+  const was = useRef({ layout, switches })
+  useLayoutEffect(() => {
+    const before = was.current
+    was.current = { layout, switches }
+    const layer = layerRef.current
+    const rows = layer && rowsHandleOf(layer)
+    const at = stood.current
+    if (
+      before.layout === layout ||
+      before.switches === switches ||
+      savedRows === DEFAULT_LYRICS_STYLE.anchor ||
+      !(layer && rows && at)
+    ) {
+      return
+    }
+    const centred = (before.layout === 'line') !== (layout === 'line')
+    const stands = anchorForTop(
+      rows,
+      layer,
+      centred ? at.top + (at.height - rows.offsetHeight) / 2 : at.top
+    )
+    if (stands !== null) {
+      const next = keptThrough(kept, savedRows, before.layout, layout, stands)
+      setKept(next)
+      setPlacing(true)
+      if (next.saved !== savedRows) {
+        setSavedRows(next.saved)
+      }
+    }
+  }, [layout, switches, kept, savedRows, layerRef, setKept, setSavedRows])
+  // Read only when something moved or resized the rows: their anchor, the layout, a resize of the rows or the stage
+  // (full screen, a line that wraps), and the end of a move's 200ms ease (a read straight after a move can catch them
+  // mid-way). At most once a frame, after paint: a read on every render forced a layout each time (~600 offsetTop reads
+  // over 12 full-screen toggles, 2026-10-26)
   const frame = useRef(0)
   const readRows = useCallback(() => {
     cancelAnimationFrame(frame.current)
     frame.current = requestAnimationFrame(() => {
       const layer = layerRef.current
       const rows = layer && rowsHandleOf(layer)
-      rowsAt.current =
+      stood.current =
         layer && rows
           ? { height: rows.offsetHeight, top: offsetIn(rows, layer) }
           : null
     })
   }, [layerRef])
-  useEffect(readRows, [readRows, rowsAnchor, room, twoLines])
+  useEffect(readRows, [readRows, rowsAt, layout])
   useEffect(() => {
     const layer = layerRef.current
     const rows = layer && rowsHandleOf(layer)
@@ -1578,30 +1642,12 @@ const useTranslationDock = (
     },
     []
   )
-  // The translation on its own is never left over the rows' block (keepOutOfBlock); again when it docks or undocks,
-  // or the rows' lines mount
-  useEffect(() => {
-    const layer = layerRef.current
-    const handle = layer && translationHandleOf(layer)
-    return layer && handle && room !== 'none' && !docked && rowsShown
-      ? keepOutOfBlock(
-          layer,
-          handle,
-          (anchor) => {
-            setAnchor(anchor)
-          },
-          () => {
-            setDocked(true)
-          }
-        )
-      : undefined
-  }, [room, docked, rowsShown, layerRef, setAnchor, setDocked])
-  // The docked translation pulled off by the listener: a move of theirs, as a drag's drop is
+  // The docked translation pulled off by the listener
   const handleTear = (centre: number) => {
     drop.current = centre
     setPlacing(true)
+    setAside(null)
     setDocked(false)
-    setDragged(true)
   }
   // The translation on its own, where it is drawn
   const translationBox = () => {
@@ -1657,12 +1703,14 @@ const useTranslationDock = (
   // block, since the rows are the larger block and couldn't be set clear of it the way the translation is
   const rowsPull: Dock = {
     onDrop: (over) => {
+      rowsDragged.current = false
       if (over) {
         setDocked(true)
       }
     },
     onOver: setRowsOffered,
     over: () => {
+      rowsDragged.current = true
       const layer = layerRef.current
       const block = layer && blockAreaOf(layer, translationHandleOf(layer))
       const own = translationBox()
@@ -1680,8 +1728,10 @@ const useTranslationDock = (
     offered,
     placing,
     pull,
+    rowsAt,
     rowsOffered,
     rowsPull,
+    translationAt,
   }
 }
 
@@ -1718,10 +1768,8 @@ const UnderRows = ({
   )
 }
 
-// Which room Two Lines' rows move in (globals.css › lyric-stagger-area): with the translation shown, the whole stage
-// (`translated`), the same whether the translation is docked under them or on its own; without it, the stage's lower
-// part (`none`)
-type RowsRoom = 'none' | 'translated'
+// Which room Two Lines' rows move in (globals.css › lyric-stagger-area): with the translation shown, the whole stage,
+// the same whether the translation is docked under them or on its own; without it, the stage's lower part
 const rowsAreaOf = (translated: boolean, docked: boolean) => ({
   'data-docked': (translated && docked) || undefined,
   'data-translated': translated || undefined,
@@ -2013,7 +2061,13 @@ export const StageLyrics = ({
   const translationLine = translationOf(
     lineAt(lyrics, karaokeLines, spans, view.active, placeholder)
   )
-  const dock = useTranslationDock(layerRef, translated, twoLines, view.active)
+  const dock = useTranslationDock(
+    layerRef,
+    translated,
+    twoLines,
+    scale,
+    view.active
+  )
   const underRows = translated && (
     <UnderRows dock={dock} layout={layout}>
       {translationLine}
@@ -2032,7 +2086,8 @@ export const StageLyrics = ({
           colors={colors}
           dock={dock.pull}
           targeted={dock.rowsOffered}
-          placing={dock.placing}>
+          placing={dock.placing}
+          drawnAt={dock.translationAt}>
           {dock.docked ? undefined : translationLine}
         </StaggerTranslation>
       )}
@@ -2051,6 +2106,8 @@ export const StageLyrics = ({
           colors={colors}
           wide={twoLines}
           floor={twoLines}
+          drawnAt={dock.rowsAt}
+          eases={!dock.placing}
           dock={translated && !dock.docked ? dock.rowsPull : undefined}
           targeted={dock.offered}>
           {twoLines && view.active >= 0 ? (

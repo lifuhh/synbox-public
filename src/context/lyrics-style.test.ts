@@ -11,7 +11,7 @@ import {
 import {
   fontSizeMultiplierAtom,
   lyricsAnchorAtom,
-  lyricsPositionsDraggedAtom,
+  lyricsLayoutSwitchesAtom,
   lyricsPositionsMovedAtom,
   lyricsStyleAtom,
   lyricsStyleScopeAtom,
@@ -20,8 +20,11 @@ import {
   lyricsTwoLinesAtom,
   lyricsStyleSourceAtom,
   resetLyricsPositionsAtom,
+  rowsHeldAtAtom,
   showSharedLyricsStyleAtom,
   theaterShownAtom,
+  translationDockedAtom,
+  translationVisibilityAtom,
 } from './atoms'
 
 beforeEach(() => {
@@ -101,37 +104,51 @@ test('choosing This Song or All Songs on a song without its own style drops noth
   expect(store.get(lyricsThemeIdAtom)).toBe('lemon')
 })
 
-test('Reset Positions is offered only after the listener moved something, never for a place the app nudged', () => {
+test('Reset Positions is offered while a place is away from its start; its Undo brings every place back', () => {
   const store = createStore()
   store.set(lyricsStyleSongAtom, 'songA')
   expect(store.get(lyricsPositionsMovedAtom)).toBe(false)
-  // The app rewrites the anchor (Karaoke Style's switch keeps the rows' centre): not offered
-  store.set(lyricsAnchorAtom, 0.92)
-  expect(store.get(lyricsPositionsMovedAtom)).toBe(false)
-  // The listener's drop
   store.set(lyricsAnchorAtom, 0.4)
-  store.set(lyricsPositionsDraggedAtom, true)
-  expect(store.get(lyricsPositionsMovedAtom)).toBe(true)
-  // Reset clears it, and its Undo brings both back
+  store.set(translationDockedAtom, true)
   const undo = store.set(resetLyricsPositionsAtom)
   expect(store.get(lyricsPositionsMovedAtom)).toBe(false)
+  expect(store.get(translationDockedAtom)).toBe(false)
   undo()
   expect(store.get(lyricsAnchorAtom)).toBe(0.4)
+  expect(store.get(translationDockedAtom)).toBe(true)
   expect(store.get(lyricsPositionsMovedAtom)).toBe(true)
 })
 
-test('a device from before the dragged flag counts places already away from their start as moved', () => {
-  localStorage.setItem('lyricsAnchor', '0.5')
-  const moved = createStore()
-  moved.sub(lyricsAnchorAtom, () => {})
-  moved.set(lyricsStyleSongAtom, 'songA')
-  expect(moved.get(lyricsPositionsDraggedAtom)).toBe(true)
-  expect(moved.get(lyricsPositionsMovedAtom)).toBe(true)
+test('undocking saves the place the docked translation held the rows at; holding them there saves nothing', () => {
+  const store = createStore()
+  store.set(lyricsAnchorAtom, 0.97)
+  store.set(translationDockedAtom, true)
+  // The stage: this screen has no room for the docked translation under the rows' place
+  store.set(rowsHeldAtAtom, 0.71)
+  expect(store.get(lyricsAnchorAtom)).toBe(0.97)
+  // Docked already: nothing to do
+  store.set(translationDockedAtom, true)
+  expect(store.get(lyricsAnchorAtom)).toBe(0.97)
+  store.set(translationDockedAtom, false)
+  expect(store.get(lyricsAnchorAtom)).toBe(0.71)
+})
 
-  localStorage.clear()
-  const untouched = createStore()
-  untouched.set(lyricsStyleSongAtom, 'songA')
-  expect(untouched.get(lyricsPositionsDraggedAtom)).toBe(false)
+test("a layout switch counts as the listener's only when they press it, not when it arrives", () => {
+  const sent = decodeSharedStyle(
+    encodeSharedStyle({ ...DEFAULT_LYRICS_STYLE, twoLines: true })
+  )
+  const store = createStore()
+  store.sub(lyricsTwoLinesAtom, () => {})
+  store.set(lyricsStyleSongAtom, 'songA')
+  if (sent !== null) {
+    store.set(showSharedLyricsStyleAtom, sent)
+  }
+  expect(store.get(lyricsTwoLinesAtom)).toBe(true)
+  store.set(theaterShownAtom, true)
+  expect(store.get(lyricsLayoutSwitchesAtom)).toBe(0)
+  store.set(lyricsTwoLinesAtom, false)
+  store.set(translationVisibilityAtom, false)
+  expect(store.get(lyricsLayoutSwitchesAtom)).toBe(2)
 })
 
 test('a corrupt or out-of-range saved style falls back to the defaults', () => {

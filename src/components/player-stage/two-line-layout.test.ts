@@ -1,6 +1,11 @@
 import { expect, test } from 'vite-plus/test'
 
-import { outsideOf, overBlock, upperLineFloor } from './two-line-layout'
+import {
+  keptThrough,
+  outsideOf,
+  overBlock,
+  upperLineFloor,
+} from './two-line-layout'
 
 // A one-row pair is 60px tall; the rows' gap is 10px
 const home = 70
@@ -69,6 +74,29 @@ test('with no room on either side there is nowhere for it', () => {
 
 test('a translation asked past the stage stops at its edge', () => {
   expect(outsideOf(900, 30, block, room, 10)).toBe(370)
+})
+
+test('the translation hidden and shown, however often, ends on exactly the saved place it started from', () => {
+  let kept = keptThrough(null, 0.5, 'translated', 'rows', 0.213)
+  expect(kept.saved).toBe(0.213)
+  for (let press = 0; press < 3; press += 1) {
+    kept = keptThrough(kept, kept.saved, 'rows', 'translated', 0.4987)
+    expect(kept.saved).toBe(0.5)
+    kept = keptThrough(kept, kept.saved, 'translated', 'rows', 0.2141)
+    expect(kept.saved).toBe(0.213)
+  }
+})
+
+test('a place the smaller room cannot hold is not what gets saved', () => {
+  const hidden = keptThrough(null, 0.3, 'translated', 'rows', -0.4)
+  expect(hidden).toEqual({ at: { rows: -0.4, translated: 0.3 }, saved: 0.3 })
+  expect(keptThrough(hidden, 0.3, 'rows', 'translated', 0.55).saved).toBe(0.3)
+})
+
+test('a drop between two switches is the place kept from there on', () => {
+  const hidden = keptThrough(null, 0.5, 'translated', 'rows', 0.2)
+  expect(hidden.saved).toBe(0.2)
+  expect(keptThrough(hidden, 0.8, 'rows', 'translated', 0.9).saved).toBe(0.9)
 })
 
 test('over the block means its centre is inside the block', () => {
