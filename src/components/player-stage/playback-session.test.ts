@@ -183,6 +183,20 @@ test('another song starts without Repeat, and coming back does not bring it back
   expect(session.getPlayback().repeat).toBe('off')
 })
 
+test('Repeat comes back with the song after an app update, and not with another song', async () => {
+  const { player, session, started } = await visit()
+  await started('a')
+  session.cycleRepeat()
+  player().time = 50
+  const { leavePage } = await import('@/lib/update-hold')
+  leavePage()
+  const { session: updated } = await visit()
+  updated.openSong('b')
+  expect(updated.getPlayback().repeat).toBe('off')
+  updated.openSong('a')
+  expect(updated.getPlayback().repeat).toBe('forever')
+})
+
 test('a song that never starts is built again once, then waits for Retry', async () => {
   const { phase, player, session, started } = await visit()
   session.attachSurface({ current: {} })

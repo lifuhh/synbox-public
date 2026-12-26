@@ -1,8 +1,10 @@
 import {
   forgetPlace,
   holdUpdateForSong,
+  keptRepeat,
   keptStart,
 } from '@/lib/listening/song-hold'
+import type { RepeatMode } from '@/lib/listening/song-hold'
 import type { YTPlayer, YTStateCode } from '@/lib/youtube/iframe-api'
 import { YTState } from '@/lib/youtube/iframe-api'
 
@@ -28,8 +30,6 @@ export type StagePhase =
   | { kind: 'error'; code: number }
   // Never got going, even on a player built again (STALL_MS): waits for Retry
   | { kind: 'stalled' }
-
-export type RepeatMode = 'off' | 'forever' | 'once'
 
 export interface PlayerVolume {
   level: number
@@ -209,6 +209,7 @@ const read = () => {
 holdUpdateForSong(() => ({
   ...read(),
   going: state.going,
+  repeat: state.repeat,
   videoId: state.videoId,
 }))
 
@@ -526,7 +527,7 @@ export const openSong = (videoId: string, from = 0) => {
   followed = null
   update({
     phase: { kind: 'loading' },
-    repeat: state.videoId === videoId ? state.repeat : 'off',
+    repeat: state.videoId === videoId ? state.repeat : keptRepeat(videoId),
     videoId,
   })
   loadSong(videoId, start)
