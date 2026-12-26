@@ -1,4 +1,6 @@
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { MicIcon, PlayIcon } from 'lucide-react'
+import { memo, useState } from 'react'
 import type React from 'react'
 import { Link } from 'react-router'
 
@@ -18,6 +20,14 @@ import type { ChartSong, CssVars } from '@/types'
 // 12 px apart inside a row; rows are 4 px padded top and bottom and 2 px apart, so six fit beside the
 // recommendations. The play cue ends 16px from the edge
 const ROW_PITCH_PX = 41 + 8 + 2
+// The same exactly, at any text size: the row's height (SongRow) and the gap
+const ROW_PITCH_REM = 3.03125 + 0.125
+const rowPitch = () =>
+  ROW_PITCH_REM *
+  // oxlint-disable-next-line unicorn/prefer-number-coercion -- the value ends in px, which Number() rejects
+  Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+// Rows built beyond the list's view each way, about 500px: more than a flick covers before the page hears of it
+const NEAR_ROWS = 10
 
 // Placeholder rows, varied in title width so the column doesn't read as a block
 const SKELETON_TITLES = [
@@ -61,7 +71,7 @@ const KaraokeMeta = ({ listens }: { listens: number | undefined }) => (
 // The whole row opens the song, so the rank and counts are plain text, not chips that look pressable. The picture
 // leads, as many titles are in Japanese; the title takes one line, scrolling on hover when cut, and the song's
 // page shows it whole
-const SongRow = ({
+const RowContents = ({
   song,
   karaoke,
   listens,
@@ -70,47 +80,105 @@ const SongRow = ({
   karaoke: boolean
   listens: number | undefined
 }) => (
-  // A row out of the list's view is not rendered until it scrolls near: laid out all at once, the hundred titles
-  // asked for some 40 font files (over 1 MB) with the first screen, and every font that arrived laid all of them
-  // out again. Its height is the 72px picture's 16:9 plus the padding. The focus ring is drawn inside the row,
-  // since an unrendered row's box clips what is drawn outside it
-  <li className='[contain-intrinsic-block-size:auto_3.03125rem] [content-visibility:auto]'>
+  <>
+    <span className='relative aspect-video w-18 shrink-0 rounded-sm bg-thumbnail-placeholder'>
+      <img
+        src={`https://i.ytimg.com/vi/${song.id}/mqdefault.jpg`}
+        alt=''
+        width='320'
+        height='180'
+        loading='lazy'
+        decoding='async'
+        className='size-full rounded-sm object-cover'
+      />
+    </span>
+    <span className='@container flex min-w-0 flex-1 flex-col gap-0.5'>
+      <MarqueeText className='text-sm leading-5'>{song.title}</MarqueeText>
+      <span className='flex min-w-0 items-center gap-2.5 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums'>
+        <span className='shrink-0 font-semibold text-foreground'>
+          <span className='sr-only'>Rank </span>#{song.rank}
+        </span>
+        {song.views !== undefined && (
+          <span className='shrink-0'>{compactCount(song.views)} views</span>
+        )}
+        {karaoke && <KaraokeMeta listens={listens} />}
+      </span>
+    </span>
+    {/* A pointer's cue that the row plays; on touch the title gets the room */}
+    <PlayIcon
+      aria-hidden
+      className='size-4 shrink-0 fill-current text-muted-foreground transition-colors group-hover:text-foreground touch:hidden'
+    />
+  </>
+)
+
+// Every row is a link of its full height with the song's title, so the list keeps its length, its Tab order and
+// what Find in Page finds; only a row near the view has the rest. A row out of view is not rendered until it
+// scrolls near: laid out all at once, the hundred titles asked for some 40 font files (over 1 MB) with the first
+// screen, and every font that arrived laid all of them out again. Its height is the 72px picture's 16:9 plus the
+// padding. The focus ring is drawn inside the row, since an unrendered row's box clips what is drawn outside it
+const Row = ({
+  near,
+  song,
+  karaoke,
+  listens,
+}: {
+  near: boolean
+  song: ChartSong
+  karaoke: boolean
+  listens: number | undefined
+}) => (
+  <li className='h-[3.03125rem] [content-visibility:auto]'>
     <Link
       data-bench='charts-row'
       data-marquee-host
       to={`/v/${song.id}`}
       className='focus-inset group flex items-center gap-3 rounded-xl px-2 py-1 text-foreground transition-colors hover:bg-accent'>
-      <span className='relative aspect-video w-18 shrink-0 rounded-sm bg-thumbnail-placeholder'>
-        <img
-          src={`https://i.ytimg.com/vi/${song.id}/mqdefault.jpg`}
-          alt=''
-          width='320'
-          height='180'
-          loading='lazy'
-          decoding='async'
-          className='size-full rounded-sm object-cover'
-        />
-      </span>
-      <span className='@container flex min-w-0 flex-1 flex-col gap-0.5'>
-        <MarqueeText className='text-sm leading-5'>{song.title}</MarqueeText>
-        <span className='flex min-w-0 items-center gap-2.5 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums'>
-          <span className='shrink-0 font-semibold text-foreground'>
-            <span className='sr-only'>Rank </span>#{song.rank}
-          </span>
-          {song.views !== undefined && (
-            <span className='shrink-0'>{compactCount(song.views)} views</span>
-          )}
-          {karaoke && <KaraokeMeta listens={listens} />}
-        </span>
-      </span>
-      {/* A pointer's cue that the row plays; on touch the title gets the room */}
-      <PlayIcon
-        aria-hidden
-        className='size-4 shrink-0 fill-current text-muted-foreground transition-colors group-hover:text-foreground touch:hidden'
-      />
+      {near ? (
+        <RowContents song={song} karaoke={karaoke} listens={listens} />
+      ) : (
+        song.title
+      )}
     </Link>
   </li>
 )
+
+// Memoised: the list renders again, inside the scroll event, as rows come near
+const SongRow = memo(Row)
+
+const SongRows = ({
+  box,
+  songs,
+  karaokeIds,
+  listens,
+}: {
+  box: HTMLElement | null
+  songs: ChartSong[]
+  karaokeIds: ReadonlySet<string> | undefined
+  listens: Record<string, number> | undefined
+}) => {
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual hands back new functions each render, so the compiler leaves this component unmemoized, which is what it needs
+  const virtualizer = useVirtualizer({
+    count: songs.length,
+    estimateSize: rowPitch,
+    getScrollElement: () => box,
+    overscan: NEAR_ROWS,
+  })
+  const near = new Set(virtualizer.getVirtualItems().map(({ index }) => index))
+  return (
+    <ul className='flex appear flex-col gap-0.5 pt-0.5 pb-8'>
+      {songs.map((song, index) => (
+        <SongRow
+          key={song.rank}
+          near={near.has(index)}
+          song={song}
+          karaoke={karaokeIds?.has(song.id) === true}
+          listens={listens?.[song.id]}
+        />
+      ))}
+    </ul>
+  )
+}
 
 // Four rows and part of a fifth, so the cut-off row shows the list scrolls. Beside the recommendations (lg) the
 // card instead runs exactly as tall as their row, from the centred card's picture to its channel line (the
@@ -134,6 +202,8 @@ const LandingPageCharts: React.FC = () => {
       .map((song) => song.id) ?? []
   // One request for every karaoke song on the chart
   const { data: listens } = useListensOf(karaokeSongs)
+  // State, not a ref: the rows near its view are found once it exists
+  const [box, setBox] = useState<HTMLElement | null>(null)
   // The rows below the list's view are not rendered, so their titles' fonts come ahead of its scroll
   useTitleFonts(chartsData?.map((song) => song.title).join('') ?? '')
 
@@ -150,6 +220,7 @@ const LandingPageCharts: React.FC = () => {
       </h2>
       <div className='mx-4 rounded-xl bg-card p-2 md:mx-0 lg:mt-0.5 lg:mb-1.5 lg:flex lg:grow lg:flex-col'>
         <div
+          ref={setBox}
           className='no-scrollbar h-(--charts-list-h) overflow-y-auto mask-fade-end lg:h-0 lg:grow'
           style={LIST_VARS}>
           {isError && (
@@ -178,16 +249,12 @@ const LandingPageCharts: React.FC = () => {
             </ul>
           )}
           {!isError && !isLoading && (
-            <ul className='flex appear flex-col gap-0.5 pt-0.5 pb-8'>
-              {chartsData?.map((song) => (
-                <SongRow
-                  key={song.rank}
-                  song={song}
-                  karaoke={karaokeIds?.has(song.id) === true}
-                  listens={listens?.[song.id]}
-                />
-              ))}
-            </ul>
+            <SongRows
+              box={box}
+              songs={chartsData ?? []}
+              karaokeIds={karaokeIds}
+              listens={listens}
+            />
           )}
         </div>
       </div>

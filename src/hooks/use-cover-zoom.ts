@@ -66,17 +66,22 @@ export const readCover = (src: string) => {
   }
 }
 
-/** How the picture at `src` fills a 16:9 frame with no black bars (`lib/cover-zoom.ts`): unchanged until it is
- *  measured */
-export const useCoverFit = (src: string): CoverFit => {
-  // Every card asks, and most are out of view: measured at once, their pictures shared the connection with the
-  // ones on screen
+/** Measures a list's pictures ahead of its scroll. Most are out of view: measured at once, they shared the connection
+ *  with the ones on screen */
+export const useReadCovers = (
+  songs: { thumbnailUrl: string }[] | undefined
+) => {
   useEffect(() => {
     void (async () => {
       await firstScreenIn()
-      readCover(src)
+      for (const { thumbnailUrl } of songs ?? []) {
+        readCover(thumbnailUrl)
+      }
     })()
-  }, [src])
-
-  return useSyncExternalStore(subscribe, () => known.get(src) ?? UNCHANGED)
+  }, [songs])
 }
+
+/** How the picture at `src` fills a 16:9 frame with no black bars (`lib/cover-zoom.ts`): unchanged until it is
+ *  measured */
+export const useCoverFit = (src: string): CoverFit =>
+  useSyncExternalStore(subscribe, () => known.get(src) ?? UNCHANGED)

@@ -7,12 +7,13 @@ import LoadError from '@/components/shared/load-error'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAutoAdvance } from '@/hooks/use-auto-advance'
-import { readCover, useCoverFit } from '@/hooks/use-cover-zoom'
+import { readCover, useCoverFit, useReadCovers } from '@/hooks/use-cover-zoom'
 import { useLoopingCarousel } from '@/hooks/use-looping-carousel'
 import { loopCopies } from '@/lib/carousel-motion'
 import { useGetLandingPagePlaylist } from '@/lib/react-query/queries-and-mutations'
 import { useTitleFonts } from '@/lib/title-fonts'
 import type { CssVars, formattedYoutubeVideoItemForCarousel } from '@/types'
+import { cn } from '@/utils/cn'
 
 const SKELETON_CARDS = 5
 // The loading row's slide in the middle, the one centred (carousel-track: the loading row is centred)
@@ -22,17 +23,18 @@ const IN_FOCUS: CssVars = { '--focus': 1 }
 const OUT_OF_FOCUS: CssVars = { '--focus': 0 }
 // Slides on each side of the list's middle copy, more than one flick can travel past
 const LOOP_BUFFER = 16
+// Songs built on each side of the centred one: up to three show on a wide, short window, and a flick moves on by
+// under one a frame
+const NEAR_SLIDES = 4
 
 // A song's picture, filling its card. A wide film's picture comes with black bars above and below (a 4:3 one,
 // at the sides): it is centred on the part between them and scaled until they fall outside the card. Both are a
 // transform, so they add to the hover's own `scale`
 const Cover = ({
   item,
-  eager,
   priority,
 }: {
   item: formattedYoutubeVideoItemForCarousel
-  eager: boolean
   priority: boolean
 }) => {
   const { x, y, zoom } = useCoverFit(item.thumbnailUrl)
@@ -48,7 +50,6 @@ const Cover = ({
       alt=''
       width='480'
       height='270'
-      loading={eager ? 'eager' : 'lazy'}
       fetchPriority={priority ? 'high' : 'auto'}
       data-bench='carousel-cover'
       onLoad={() => {
@@ -60,29 +61,17 @@ const Cover = ({
   )
 }
 
-const Card = ({
+const CardContents = ({
   item,
-  clone,
-  eager,
   priority,
 }: {
   item: formattedYoutubeVideoItemForCarousel
-  clone: boolean
-  eager: boolean
   priority: boolean
 }) => (
-  // A clone stays clickable but out of the tab order and the accessibility tree, so the list is read once
-  <Link
-    data-bench='carousel-slide'
-    to={`/v/${item.videoId}`}
-    state={{ videoId: item.videoId }}
-    title={item.title}
-    aria-hidden={clone || undefined}
-    tabIndex={clone ? -1 : undefined}
-    className='focus-inset group flex min-w-0 carousel-slide snap-center flex-col rounded-xl'>
+  <>
     {/* useLoopingCarousel writes each slide's --focus as the row moves */}
     <span className='relative aspect-video overflow-hidden rounded-xl bg-thumbnail-placeholder carousel-picture'>
-      <Cover item={item} eager={eager} priority={priority} />
+      <Cover item={item} priority={priority} />
       <span className='absolute right-2.5 bottom-2.5 grid size-10 place-items-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100'>
         <PlayIcon className='size-4 fill-current' aria-hidden />
       </span>
@@ -98,10 +87,39 @@ const Card = ({
         {item.channel}
       </span>
     </span>
+  </>
+)
+
+// Every slide is a link in its place with the song's title, so the row snaps, loops, is tabbed through and is found
+// by Find in Page whole; only a slide near the centre has its picture
+const Card = ({
+  item,
+  clone,
+  near,
+  priority,
+}: {
+  item: formattedYoutubeVideoItemForCarousel
+  clone: boolean
+  near: boolean
+  priority: boolean
+}) => (
+  // A clone stays clickable but out of the tab order and the accessibility tree, so the list is read once
+  <Link
+    data-bench='carousel-slide'
+    to={`/v/${item.videoId}`}
+    state={{ videoId: item.videoId }}
+    title={item.title}
+    aria-hidden={clone || undefined}
+    tabIndex={clone ? -1 : undefined}
+    className={cn(
+      'focus-inset group flex min-w-0 carousel-slide snap-center flex-col rounded-xl',
+      !near && '[content-visibility:auto]'
+    )}>
+    {near ? <CardContents item={item} priority={priority} /> : item.title}
   </Link>
 )
 
-// Memoised: the song announced as the row settles is the section's state, and no card shows it
+// Memoised: the row renders again as each song passes its centre, and only the cards coming near or leaving change
 const SongCard = memo(Card)
 
 // A card's exact box: the picture, then the same fixed text block, shrunk off centre as a card is
@@ -144,11 +162,22 @@ const SongHighlightCarousel = () => {
   useTitleFonts(songs.map((song) => `${song.title}${song.channel}`).join(''))
   const copies = loopCopies(count, LOOP_BUFFER)
   const home = ((copies - 1) / 2) * count
-  const { advance, settled, step } = useLoopingCarousel(track, count, copies)
+  const { advance, centred, settled, step } = useLoopingCarousel(
+    track,
+    count,
+    copies
+  )
   useAutoAdvance(copies > 1 ? area : null, advance)
+  useReadCovers(playlistData)
+  // Near in every copy at once, so the row's jump between copies lands on slides already drawn
+  const isNear = (song: number) => {
+    const away = Math.abs(song - centred)
+    return Math.min(away, count - away) <= NEAR_SLIDES
+  }
   const slides = Array.from({ length: count * copies }, (_, index) => ({
     index,
     item: songs[index % count],
+    near: isNear(index % count),
   }))
 
   const loading = isLoading || !playlistData
@@ -225,14 +254,14 @@ const SongHighlightCarousel = () => {
               // oxlint-disable-next-line no-noninteractive-tabindex -- a scrolling region must be focusable so the arrow keys can scroll it
               tabIndex={0}
               className='focus-inset carousel-track appear rounded-xl'>
-              {slides.map(({ index, item }) => (
+              {slides.map(({ index, item, near }) => (
                 <SongCard
                   // oxlint-disable-next-line no-array-index-key -- each song appears once per copy
                   key={index}
                   item={item}
                   clone={index < home || index >= home + count}
-                  eager={Math.abs(index - home) < SKELETON_CARDS}
-                  priority={index === home}
+                  near={near}
+                  priority={index % count === 0}
                 />
               ))}
             </div>
