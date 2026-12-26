@@ -156,7 +156,7 @@ let quirks: YouTubeQuirks = DEFAULT_YOUTUBE_QUIRKS
 let volume: PlayerVolume = { level: 1, muted: false }
 let reading = NO_READING
 
-// A song is coming though nothing plays yet (Playback.going)
+// A song was asked to play, or follows an end, though nothing plays yet (Playback.going). Showing one is not asking
 let expected = false
 // Asked to play while still loading: it does once it is cued
 let wish: { muted: boolean } | null = null
@@ -319,16 +319,18 @@ const atEnd = (): 'restart' | 'restarting' | 'over' => {
   return 'restart'
 }
 
-// The song is over: whatever shows it plays the next one, once
-const finish = () => {
-  if (state.phase.kind === 'ended') {
-    return
-  }
+// The song is over: whatever shows it plays the next one
+const leadOn = () => {
   const over = surface?.current.onOver
   unheardEnd = surface === null
   expected = over !== undefined
   update({ phase: { kind: 'ended' } })
   over?.()
+}
+const finish = () => {
+  if (state.phase.kind !== 'ended') {
+    leadOn()
+  }
 }
 
 // Once a frame while the song plays or something follows its clock
@@ -449,6 +451,7 @@ export const pause = () => {
   carriedOnUntil = 0
   wish = null
   expected = false
+  unheardEnd = false
   player?.pauseVideo()
   // One not under way yet: YouTube may have no pause to report
   update(state.phase.kind === 'starting' ? { phase: { kind: 'ready' } } : {})
@@ -483,7 +486,6 @@ export const togglePlay = () => {
 // Shows `videoId`, ready to play from `start`. The song already here goes on as it is, where it is (back from the mini
 // bar), unless it never got going, or a link asks for another time of one not played yet
 export const openSong = (videoId: string, start = 0) => {
-  expected = true
   const { phase } = state
   if (
     state.videoId === videoId &&
@@ -496,10 +498,11 @@ export const openSong = (videoId: string, start = 0) => {
     // plays on: the listener never asked for that pause
     carriedOnUntil =
       phase.kind === 'playing' ? performance.now() + CARRIED_ON_MS : 0
-    update()
     return
   }
   clearTimeout(startCheck)
+  // The one before led here, and its page plays it once it is ready
+  expected &&= phase.kind === 'ended'
   wish = null
   rebuilt = false
   restarting = false
@@ -598,10 +601,12 @@ export const attachSurface = (next: { readonly current: Surface }) => {
   followed = null
   followPhase()
   window.addEventListener('online', handleOnline)
-  if (unheardEnd) {
-    unheardEnd = false
-    next.current.onOver?.()
-  }
+  // Once React has committed: a page may open another song in the same commit, which is not over
+  queueMicrotask(() => {
+    if (unheardEnd && surface === next) {
+      leadOn()
+    }
+  })
   return () => {
     if (surface !== next) {
       return

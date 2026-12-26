@@ -404,9 +404,9 @@ export const PlayerStage = ({
   const aspect = useVideoAspect(videoId)
   const { fit, toggleFit } = useVideoFit()
 
-  // A song that goes on from the mini bar was started there
+  // A song that goes on from the mini bar was started there. One that never got going there is opened again
   const autoplayedRef = useRef(
-    phase.kind !== 'loading' && phase.kind !== 'ready'
+    !['loading', 'ready', 'error', 'stalled'].includes(phase.kind)
   )
   const { play } = player
   const isReady = phase.kind === 'ready'

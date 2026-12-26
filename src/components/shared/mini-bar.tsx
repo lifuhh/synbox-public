@@ -219,11 +219,15 @@ const MiniPlayer = ({
             })
           },
   })
-  // Left before the bar knew the page's song: nothing plays that the bar doesn't name
   const first = useRef(song.videoId)
   useLayoutEffect(() => {
-    if (getPlayback().videoId !== first.current) {
+    const { going: coming, phase: at, videoId } = getPlayback()
+    if (videoId !== first.current) {
+      // Left before the bar knew the page's song: nothing plays that the bar doesn't name
       pause()
+    } else if (coming && (at.kind === 'loading' || at.kind === 'ready')) {
+      // It follows an end, and the page left was to play it once its lyrics came
+      play()
     }
   }, [])
 

@@ -239,18 +239,79 @@ test('the song goes on from one surface to the next and pauses with the last', a
   expect(player().asked).toEqual(['pause'])
 })
 
-test('a song that ends between two surfaces is followed once the next one shows', async () => {
+test('a song only shown is not on its way: over with nothing next, or opened without a play', async () => {
+  const { end, phase, player, session, started } = await visit()
+  session.attachSurface({ current: {} })
+  await started('a')
+  end()
+  session.openSong('a')
+  expect(phase()).toBe('ended')
+  expect(session.getPlayback().going).toBe(false)
+
+  session.play()
+  player().report(YTState.Playing)
+  session.openSong('b')
+  expect(session.getPlayback().going).toBe(false)
+  player().report(YTState.Cued)
+  expect(phase()).toBe('ready')
+  expect(session.getPlayback().going).toBe(false)
+})
+
+test('a song that follows an end is on its way until its page plays it', async () => {
   const { end, player, session, started } = await visit()
-  const leaveBar = session.attachSurface({
-    current: { keepsPlaying: () => true },
+  session.attachSurface({
+    current: {
+      onOver: () => {
+        session.openSong('b')
+      },
+    },
   })
   await started('a')
+  end()
+  expect(session.getPlayback().going).toBe(true)
+  player().report(YTState.Cued)
+  expect(session.getPlayback()).toMatchObject({
+    going: true,
+    phase: { kind: 'ready' },
+    videoId: 'b',
+  })
+  session.pause()
+  expect(session.getPlayback().going).toBe(false)
+})
+
+// The bar hands the song to a page still loading, and it ends before the page shows
+const endsUnheard = async () => {
+  const v = await visit()
+  const leaveBar = v.session.attachSurface({
+    current: { keepsPlaying: () => true },
+  })
+  await v.started('a')
   leaveBar()
   await vi.advanceTimersByTimeAsync(1)
-  end()
+  v.end()
+  return v
+}
+
+test('a song that ends between two surfaces is followed once the next one shows', async () => {
+  const { player, session } = await endsUnheard()
   const onOver = vi.fn<() => void>()
   session.attachSurface({ current: { onOver } })
+  session.openSong('a')
+  // Not inside the attach, which runs while React commits: the bar flushes a render of its own
+  expect(onOver).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
   // YouTube's own end, after the guard's stop
   player().report(YTState.Ended)
   expect(onOver).toHaveBeenCalledTimes(1)
+  expect(session.getPlayback().going).toBe(true)
+})
+
+test('an end nothing heard does not skip another song opened since', async () => {
+  const { session } = await endsUnheard()
+  const onOver = vi.fn<() => void>()
+  session.attachSurface({ current: { onOver } })
+  session.openSong('b')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(onOver).not.toHaveBeenCalled()
+  expect(session.getPlayback().videoId).toBe('b')
 })
