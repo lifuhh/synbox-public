@@ -4,15 +4,18 @@
 // Privacy and Terms get their names; the app's personal pages (library, search, account, admin...) and unknown
 // paths are kept out of search results. Any failed lookup serves the page without the song's details. Every answer
 // carries the security headers, which netlify.toml's rules don't add to a URL an Edge Function handles.
-// The home page never comes here (config, below): it is index.html as built, with netlify.toml's headers. After a few
-// quiet minutes a page that does waits over a second for this function to start (measured 2026-12-26).
+// People don't come here, and neither does the home page: netlify.toml › edge_functions says which requests do. They get
+// index.html as built, with netlify.toml's headers, and the app writes the head (src/components/shared/page-address.tsx).
+// After a few quiet minutes a page that does come here waits over a second for this function to start (2026-12-26)
 
 import { z } from 'zod'
 
 import { pageAddress, pageNameAt, songIdAt } from '../page-address.ts'
 import { withSecurityHeaders } from '../security-headers.ts'
 
-const LOOKUP_TIMEOUT_MS = 1500
+// Only crawlers and link previews wait for this. Meta wants a page "within a few seconds", Discord drops a preview after 10 s,
+// pictures included, and WhatsApp's guide gives it 10 s (their pages: netlify.toml). The function may need a second to start
+const LOOKUP_TIMEOUT_MS = 3000
 
 // What a page says about itself; null keeps it out of search results
 export interface PageHead {
@@ -198,12 +201,4 @@ export default async function pageHead(
       status: page.status,
     })
   )
-}
-
-// Pages only: a file (a path with a dot: sw.js, the manifest, icons, robots.txt, sitemap.xml) keeps the headers
-// netlify.toml gives it, which an Edge Function's answer would lose. Not the home page: here it would be marked noindex,
-// which harness/smoke.ts › securityHeaders checks before a release goes live
-export const config = {
-  excludedPath: ['/', '/assets/*', '/api/*', '/*.*'],
-  path: '/*',
 }
