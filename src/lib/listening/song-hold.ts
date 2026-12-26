@@ -2,12 +2,17 @@ import { holdUpdate } from '@/lib/update-hold'
 
 // The song and an app update, which loads the page and takes the player with it. While a song plays, or the next
 // one is on its way, the update waits (update-hold.ts). Once it is paused the page may load, and the song goes on
-// from the same place after
+// from the same place after, Repeat with it
+
+const REPEAT_MODES = ['off', 'forever', 'once'] as const
+export type RepeatMode = (typeof REPEAT_MODES)[number]
 
 interface Place {
   videoId: string
   time: number
   duration: number
+  /** Repeat goes on with the song */
+  repeat: RepeatMode
 }
 const PLACE_KEY = 'listeningPlace'
 // This close to its end a song is over: it starts again
@@ -28,6 +33,10 @@ const readPlace = (): Place | null => {
       typeof stored.duration === 'number'
       ? {
           duration: stored.duration,
+          repeat:
+            REPEAT_MODES.find(
+              (mode) => 'repeat' in stored && stored.repeat === mode
+            ) ?? 'off',
           time: stored.time,
           videoId: stored.videoId,
         }
@@ -54,6 +63,8 @@ const keepPlace = (next: Place | null) => {
 const placeOf = (videoId: string) => (place?.videoId === videoId ? place : null)
 
 export const keptStart = (videoId: string) => placeOf(videoId)?.time ?? 0
+export const keptRepeat = (videoId: string): RepeatMode =>
+  placeOf(videoId)?.repeat ?? 'off'
 // How far into the song that is, 0 to 1
 export const keptProgress = (videoId: string) => {
   const kept = placeOf(videoId)
@@ -74,6 +85,7 @@ export const holdUpdateForSong = (
     going: boolean
     time: number
     duration: number
+    repeat: RepeatMode
   }
 ) => {
   holdUpdate({
@@ -88,10 +100,10 @@ export const holdUpdateForSong = (
       )
     },
     leaving: () => {
-      const { duration, time, videoId } = now()
+      const { duration, repeat, time, videoId } = now()
       if (videoId !== null && duration > 0 && time > 0) {
         keepPlace(
-          time < duration - END_SEC ? { duration, time, videoId } : null
+          time < duration - END_SEC ? { duration, repeat, time, videoId } : null
         )
       }
     },
