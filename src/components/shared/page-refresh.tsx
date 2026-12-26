@@ -1,8 +1,9 @@
 import { LoaderCircleIcon } from 'lucide-react'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { use, useEffect, useEffectEvent, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { onPageRefresh } from '@/lib/home-refresh'
+import { PageShown } from '@/lib/page-shown'
 import { cn } from '@/utils/cn'
 
 // The spinner shows at least this long, so a refresh with nothing new still reads as one
@@ -16,6 +17,7 @@ const MAX_SHOWN_MS = 4000
 // requestPageRefresh): the page (marked data-refresh-page) slides down to show a spinner under the top bar while
 // `refresh` runs, then back (globals.css › page-refresh-spinner). Reduced motion keeps only the spinner's fade.
 // `refresh` resolves to the changes to put on screen once the spinner has gone, so nothing changes under it.
+// A page put away behind another (kept-home.tsx) drops the refresh under way, spinner and changes both.
 // `page`: the page's scroller; `path`: the tab's path
 export const PageRefresh = ({
   path,
@@ -26,20 +28,26 @@ export const PageRefresh = ({
   page: HTMLElement | null
   refresh: () => Promise<(() => void)[]>
 }) => {
+  const shown = use(PageShown)
   const [refreshing, setRefreshing] = useState(false)
   // Only while it is seen, its fade out included: hidden, it restyled the page on every frame
   const [turning, setTurning] = useState(false)
+  if (!shown && (refreshing || turning)) {
+    setRefreshing(false)
+    setTurning(false)
+  }
   const load = useEffectEvent(refresh)
 
   useEffect(() => {
+    let dropped = false
     let started = 0
     let worked = false
     let timer = 0
     let updates: (() => void)[] = []
     // Down for MIN_SHOWN_MS and until the refresh answers, never past MAX_SHOWN_MS
     const settle = () => {
-      const shown = performance.now() - started
-      if (worked || shown >= MAX_SHOWN_MS) {
+      const spent = performance.now() - started
+      if (worked || spent >= MAX_SHOWN_MS) {
         window.clearTimeout(timer)
         timer = window.setTimeout(
           () => {
@@ -57,7 +65,7 @@ export const PageRefresh = ({
               }
             }, COLLAPSE_MS)
           },
-          Math.max(0, MIN_SHOWN_MS - shown)
+          Math.max(0, MIN_SHOWN_MS - spent)
         )
       }
     }
@@ -72,21 +80,29 @@ export const PageRefresh = ({
       timer = window.setTimeout(settle, MAX_SHOWN_MS)
       updates = await load().catch(() => [])
       worked = true
-      settle()
+      if (!dropped) {
+        settle()
+      }
     }
-    const stop = onPageRefresh(path, () => {
-      void run()
-    })
+    const stop = shown
+      ? onPageRefresh(path, () => {
+          void run()
+        })
+      : undefined
     return () => {
-      stop()
+      dropped = true
+      stop?.()
       window.clearTimeout(timer)
     }
-  }, [path])
+  }, [path, shown])
 
   useEffect(() => {
     page?.toggleAttribute('data-refreshing', refreshing)
   }, [page, refreshing])
 
+  if (!shown) {
+    return null
+  }
   return createPortal(
     <output
       data-shown={refreshing || undefined}

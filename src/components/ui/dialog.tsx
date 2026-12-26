@@ -8,10 +8,26 @@ import * as React from 'react'
 
 import { buttonVariants } from '@/components/ui/button'
 import { DIALOG_MOTION, FLOAT_SURFACE } from '@/components/ui/float'
+import { PageShown } from '@/lib/page-shown'
 import { keepScrollWhenTurned } from '@/lib/page-turn'
 import { cn } from '@/utils/cn'
 
-const Dialog = DialogPrimitive.Root
+const Dialog = ({
+  open,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root>) => {
+  // Drawn on the body, it would stay over the page that took its own page's place (shared/kept-home.tsx)
+  const left = !React.use(PageShown) && open === true
+  React.useEffect(() => {
+    if (left) {
+      onOpenChange?.(false)
+    }
+  }, [left, onOpenChange])
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} {...props} />
+  )
+}
 
 const DialogTrigger = DialogPrimitive.Trigger
 

@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { use, useEffect } from 'react'
 
 import { PageRefresh } from '@/components/shared/page-refresh'
 import { shouldRefetch } from '@/lib/home-refresh'
+import { PageShown } from '@/lib/page-shown'
 import { librarySongs } from '@/lib/react-query/queries-and-mutations'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 import { getLandingPagePlaylist } from '@/lib/recommendations'
@@ -68,9 +69,11 @@ const refreshLists = async (client: QueryClient) => {
 // `page`: the landing page's scroller
 export const HomeRefresh = ({ page }: { page: HTMLElement | null }) => {
   const client = useQueryClient()
+  const shown = use(PageShown)
 
   // An installed app is resumed, not reloaded, so without this the gallery kept one order for as long as the app
-  // stayed in memory. Only while Home sits at its top, so a gallery being browsed never reorders under the reader
+  // stayed in memory. Only while Home shows, at its top, so a gallery being browsed never reorders under the
+  // reader: put away behind another page, it reads as at its top wherever it was left
   useEffect(() => {
     let hiddenAt = 0
     const onVisibility = () => {
@@ -79,6 +82,7 @@ export const HomeRefresh = ({ page }: { page: HTMLElement | null }) => {
         return
       }
       if (
+        shown &&
         hiddenAt !== 0 &&
         Date.now() - hiddenAt >= AWAY_RESHUFFLE_MS &&
         (page?.scrollTop ?? 0) <= 2
@@ -90,7 +94,7 @@ export const HomeRefresh = ({ page }: { page: HTMLElement | null }) => {
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [page, client])
+  }, [page, client, shown])
 
   return (
     <PageRefresh
