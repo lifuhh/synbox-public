@@ -12,7 +12,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { useWatchMark } from '@/hooks/use-player-surface'
 import { useNextList } from '@/lib/listening/recommendations'
 import { openedBy } from '@/lib/listening/store'
-import { navSettled } from '@/lib/nav/app-router'
+import { navSettled, swapSettled } from '@/lib/nav/app-router'
 import { isInstalledPhone } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
 import { cn } from '@/utils/cn'
@@ -267,7 +267,7 @@ const useOpened = () => {
   useEffect(() => {
     let left = opened
     const open = async () => {
-      await Promise.all([navSettled(), growSettled()])
+      await Promise.allSettled([navSettled(), swapSettled(), growSettled()])
       if (!left) {
         startTransition(() => {
           setOpened(true)
@@ -317,8 +317,8 @@ export const WatchPage = ({
   // The installed app held upright: drag the video down to minimise it
   const stageBox = useRef<HTMLDivElement>(null)
   const minimisable = watch && !wide && isInstalledPhone()
-  useDragToMinimise(stageBox, minimisable)
   const rows = useOpened()
+  useDragToMinimise(stageBox, minimisable, !rows)
   const below = loading ? (
     <BelowLoading wide={wide} />
   ) : (

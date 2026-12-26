@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useEffectEvent, useLayoutEffect } from 'react'
 import type { RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { NavigateFunction } from 'react-router'
@@ -418,14 +418,18 @@ const minimiseTo = (navigate: NavigateFunction) => {
 // mini bar takes the video from the same box), else it springs back. Opened from the mini bar, the page plays the
 // same way back up, untouched. A finger only: a mouse keeps the stage's clicks. The stage's own taps still work, as
 // a drag swallows only its own click. Any navigation puts the page back. Before paint, so a page opened from the
-// bar never shows a frame of itself in full first
+// bar never shows a frame of itself in full first. `opening`: the page is, so a phone turned back upright or Full Screen
+// ended, which set the drag up again, don't play that way up once more
 export const useDragToMinimise = (
   stageRef: RefObject<HTMLDivElement | null>,
-  enabled: boolean
+  enabled: boolean,
+  opening: boolean
 ) => {
   const navigate = useNavigate()
   const { key } = useLocation()
-  const grow = openedBy(useLocation().state) === 'resume'
+  const resumed = openedBy(useLocation().state) === 'resume'
+  // Read as the drag is set up, not a reason to set it up again
+  const grows = useEffectEvent(() => resumed && opening)
   useLayoutEffect(() => {
     const stage = stageRef.current
     return enabled && stage !== null && key !== ''
@@ -434,8 +438,8 @@ export const useDragToMinimise = (
           () => {
             minimiseTo(navigate)
           },
-          grow
+          grows()
         )
       : undefined
-  }, [stageRef, enabled, navigate, key, grow])
+  }, [stageRef, enabled, navigate, key])
 }

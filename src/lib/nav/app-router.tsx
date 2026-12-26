@@ -125,14 +125,20 @@ const moveTo = (
 // Tab to tab in the installed app: the new page at once, under a page-coloured veil that fades off it
 // (root-layout.tsx). One layer's opacity, so nothing of the page is drawn again for it, and taps go through
 const SWAP_MS = 150
+let veil: Animation | undefined
 const swapTo = (commit: () => void) => {
   // A page still sliding is done with: its pictures would lie over this one
   running?.skipTransition()
-  flushSync(commit)
-  document
+  // Set before the page renders, which may ask for its end; its time starts with the next frame drawn
+  veil = document
     .querySelector('[data-page-veil]')
     ?.animate({ opacity: [1, 0] }, { duration: SWAP_MS, easing: 'ease-out' })
+  flushSync(commit)
 }
+
+// Settles once the veil is off the page last opened that way. Not part of navSettled: the bars wait on that one, and
+// a tab's come back at once
+export const swapSettled = (): Promise<Animation> | undefined => veil?.finished
 
 // Resolves once the page change being drawn is over; null when none is. Its snapshots are pictures laid over the
 // live page, so anything that starts moving under them is seen twice, then jumps to the live one as they go
