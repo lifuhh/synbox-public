@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { mouseNotches } from '@/hooks/wheel-sideways'
 import {
@@ -84,7 +85,8 @@ const driveCarousel = (
   track: HTMLElement,
   count: number,
   copies: number,
-  onSettle: (item: number) => void
+  onSettle: (item: number) => void,
+  onCentre: (item: number) => void
 ) => {
   const slides = [...track.children].filter(
     (slide) => slide instanceof HTMLElement
@@ -129,6 +131,7 @@ const driveCarousel = (
   const paint = () => {
     const at = position()
     centred = Math.round(at)
+    onCentre(item(centred))
     for (const [index, slide] of slides.entries()) {
       const last = shown[index]
       const focus = focusOf(index, at).toFixed(4)
@@ -252,10 +255,11 @@ const driveCarousel = (
   }
 
   const onScroll = () => {
-    // Moved by the browser (keyboard focus), not from here
+    // Moved by the browser (keyboard focus), not from here. It may land anywhere, so the cards there are built before
+    // this frame is drawn
     if (Math.abs(track.scrollLeft - rowX) >= 1) {
       rowX = track.scrollLeft
-      paint()
+      flushSync(paint)
     }
     window.clearTimeout(settleTimer)
     if (!glide && !drag && !swipe) {
@@ -566,12 +570,14 @@ export const useLoopingCarousel = (
 ) => {
   // The slide the row last came to rest on; null until it first moves, so nothing is announced on load
   const [settled, setSettled] = useState<number | null>(null)
+  // The one nearest the centre now, on its way or at rest
+  const [centred, setCentred] = useState(0)
   const stepRef = useRef<((direction: 1 | -1) => void) | null>(null)
   const advanceRef = useRef<(() => void) | null>(null)
 
   useLayoutEffect(() => {
     const run = (row: HTMLElement) => {
-      const carousel = driveCarousel(row, count, copies, setSettled)
+      const carousel = driveCarousel(row, count, copies, setSettled, setCentred)
       stepRef.current = carousel.step
       advanceRef.current = carousel.advance
       return () => {
@@ -591,5 +597,5 @@ export const useLoopingCarousel = (
     advanceRef.current?.()
   }, [])
 
-  return { advance, settled, step }
+  return { advance, centred, settled, step }
 }
