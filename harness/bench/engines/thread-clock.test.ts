@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test'
 
-import { workBetween } from './thread-clock'
+import { threadInStep, workBetween } from './thread-clock'
 import type { ThreadSample } from './thread-clock'
 
 const at = (t: number, fast: number, slow: number): ThreadSample => ({
@@ -23,4 +23,18 @@ describe('workBetween', () => {
     expect(workBetween(samples, 90, 115)).toBeNull()
     expect(workBetween(samples, 105, 130)).toBeNull()
   })
+})
+
+test("a page's thread is the one that works and rests as the page is asked to", () => {
+  const asked = [true, false, true, false]
+  const page = [600e6, 2e6, 580e6, 4e6]
+  const helper = [30e6, 1e6, 25e6, 0]
+  const busyElsewhere = [900e6, 850e6, 910e6, 870e6]
+  const idle = [0, 0, 0, 0]
+  expect(threadInStep([busyElsewhere, helper, page, idle], asked)).toBe(2)
+  // Another page asked to work in the same rounds: nobody can say which is which
+  expect(threadInStep([page, [500e6, 1e6, 640e6, 2e6]], asked)).toBe(null)
+  expect(
+    threadInStep([busyElsewhere, idle, [600e6, null, null, 0]], asked)
+  ).toBe(null)
 })

@@ -2,21 +2,28 @@
 // and sweeps it back and forth, one move a frame as a hand drags, while the page records the time of every frame it
 // renders. A drag step that makes the page re-lay out the world shows as frames that come late; this audit counts them.
 //
-// - slow frame: a gap between two rendered frames over SLOW_FRAME_MS while the drag runs. The page's own work in that
-//   frame (the move's handlers, React's render, layout) kept the next frame from coming;
+// - slow frame: a gap between two rendered frames over SLOW_FRAME_MS while the drag runs, that the page's own work (the
+//   move's handlers, React's render, layout) kept open;
 // - blocked: per move, the drag's frame time past one 60Hz frame (sum over its frames of gap − 16.7ms, divided by the
 //   moves). A drag that runs at 60fps blocks ~0ms a move.
 //
 // Budgets (per drag, per engine: BUDGETS): at most `slowFrames` slow frames and `blockedMs` blocked a move; each drag
 // over budget counts 1 in `slowDrags`, which `check` gates at 0. The raw numbers are reported beside it.
 //
-// Load rule: a slow frame is the page's or the machine's, and the machine's load only ever adds frame time. A drag over
-// budget is run again (REDOS times at most) and the best attempt is judged: one attempt within budget proves the
-// page's own work fits, and a drag whose own work is over budget is over on every attempt. Load comes in bursts that
-// an idle watch beside the drag can miss (2026-11-27: 10 slow frames and 14.1ms blocked a move in Karaoke Style, idle
-// watches clean, beside another session's 5 GB test run; the same tree passed alone). Before and after each drag the
-// page is still watched idle for IDLE_MS: a drag over budget on every attempt, each beside a gap over STALL_MS there,
-// leaves no sample (`machine stalled`), which `check` retries like any audit that measured nothing.
+// Whose time: each gap counts for the frames the page's main thread worked through in it, by its own processor time
+// (engines/thread-clock.ts), and never for more than it lasted. A slow core does a quarter to four fifths of a fast
+// one's work in the same time (`workRange`), so a drag has a least and a most:
+// - fine: within budget at the most; or slow cores took over SLOWED_SHARE of its time and it did no more work, counted
+//   in instructions, than is known to fit the budget (WORK_FITS). On slow cores several frames' work lands in one, and
+//   no reading of its time tells that from a slow page;
+// - over: over budget at the least. The page's own work, so it isn't run again;
+// - undecided: over at the most only. Run again, REDOS times at most; undecided every time is no sample, never a pass.
+// Every attempt's frames are in the run's `frames.json`.
+//
+// Load rule, where the page's main thread could not be named: a slow frame is the page's or the machine's, and the
+// machine's load only ever adds frame time. A drag over budget is run again (REDOS times at most) and the best attempt
+// is judged: one attempt within budget proves the page's own work fits. Before and after each drag the page is watched
+// idle for IDLE_MS: over budget on every attempt, each beside a gap over STALL_MS there, is no sample too.
 //
 // Budgets, from the Lyrics Size slider dragged across its whole track, 120 moves, translation shown, every engine at
 // full speed (2026-10-27, one run each). Last good build (main aacd8177), web: Karaoke Style 3.7ms blocked a move and
@@ -25,9 +32,20 @@
 // both builds (main: Karaoke Style 63.9ms and 60, one line 13.6-18.4ms and 29-43; staging: 94.3ms and 83, one line
 // 12.9-14.7ms), and its runs vary by a third, so its budget catches only a drag about twice as slow as main's.
 
-import type { Page } from 'playwright'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+import type { BrowserContext, Page } from 'playwright'
 
 import { open } from '../engines/browser'
+import {
+  mainThreadByWork,
+  mainThreadOf,
+  watchThread,
+  workBetween,
+  workRange,
+} from '../engines/thread-clock'
+import type { CoreTime, ThreadClock } from '../engines/thread-clock'
 import type { BenchContext, Sample, Surface } from '../types'
 import { LAYOUT_PAGES, PLAYER_SONG } from './layout'
 
@@ -43,6 +61,20 @@ const BUDGETS: Record<
   chromium: { blockedMs: 10, slowFrames: 8 },
   webkit: { blockedMs: 130, slowFrames: 120 },
 }
+/**
+ * Million instructions a move that fit the budgets above, measured by planting work in the moves of staging 328c47c6
+ * (2026-12-26). What a drag has to do is the same on any core, how long it takes is not. Chromium, Karaoke Style:
+ * staging 502 to 568, 540 blocked 4.2ms a move, 630 went over at 10.1; one line: staging 158 to 184, 281 blocked 1.4.
+ * WebKit, Karaoke Style: staging 1377 to 1449, 1512 blocked 117 to 122, 1566 went over at 132; one line: staging 84 to
+ * 90, 413 blocked 38
+ */
+const WORK_FITS: Record<Surface['engine'], Record<DragLayout, number>> = {
+  chromium: { karaoke: 600, 'karaoke-docked': 600, 'one-line': 280 },
+  webkit: { karaoke: 1500, 'karaoke-docked': 1500, 'one-line': 400 },
+}
+/** Over this share of its time on slow cores, a drag was slowed by the machine: 0 to 0.13 when it wasn't, 0.34 to 0.70
+ * beside another app's compile */
+const SLOWED_SHARE = 0.2
 /** An idle gap past this, with nothing driving the page, is the machine (motion.ts › STALL_MS) */
 const STALL_MS = 50
 const IDLE_MS = 600
@@ -64,10 +96,16 @@ export interface DragPath {
   to: Point
 }
 
+/** One rendered frame: the gap since the one before, and what the main thread did in it, where that was read */
+export interface DragFrame {
+  gap: number
+  cores?: CoreTime
+}
+
 /** What the page recorded during one drag */
 export interface DragRecord {
-  /** Gaps between frames while the drag ran (press to release, plus the frame after) */
-  gaps: number[]
+  /** Frames while the drag ran (press to release, plus the frame after) */
+  frames: DragFrame[]
   /** Gaps between frames while the page sat idle before and after it */
   idleGaps: number[]
   moves: number
@@ -77,8 +115,15 @@ export interface DragResult {
   slowFrames: number
   blockedPerMoveMs: number
   worstFrameMs: number
+  /** Gaps over SLOW_FRAME_MS on the wall, whoever's time it was */
+  lateFrames: number
+  /** Million instructions a move, and the share of its time on slow cores */
+  work: number
+  slowShare: number
   stalled: boolean
-  over: boolean
+  verdict: 'fine' | 'over' | 'undecided'
+  /** Judged by the main thread's processor time */
+  timed: boolean
 }
 
 declare global {
@@ -126,34 +171,38 @@ const stopFrames = async (page: Page) =>
     return { marks: state.marks, times: state.times }
   })
 
-const gapsBetween = (times: number[], from: number, to: number) => {
-  const gaps: number[] = []
+const framesBetween = (times: number[], from: number, to: number) => {
+  const frames: { from: number; to: number }[] = []
   for (let i = 1; i < times.length; i += 1) {
     const t = times[i]
     const before = times[i - 1]
     if (t !== undefined && before !== undefined && t > from && before < to) {
-      gaps.push(t - before)
+      frames.push({ from: before, to: t })
     }
   }
-  return gaps
+  return frames
 }
 
 /**
- * Presses at `path.from`, sweeps to `path.to` and back SWEEPS times in MOVES moves each, a frame apart, and releases;
- * the page's frames recorded throughout, with an idle watch before and after
+ * Presses at `sweepPath.from`, sweeps to `sweepPath.to` and back SWEEPS times in MOVES moves each, a frame apart, and
+ * releases; the page's frames recorded throughout, with an idle watch before and after
  */
 export const recordDrag = async (
   page: Page,
-  path: DragPath
+  sweepPath: DragPath,
+  clock: ThreadClock | null
 ): Promise<DragRecord> => {
   await startFrames(page)
   await page.waitForTimeout(IDLE_MS)
   await markFrames(page, 'press')
-  await page.mouse.move(path.from.x, path.from.y)
+  await page.mouse.move(sweepPath.from.x, sweepPath.from.y)
   await page.mouse.down()
   let moves = 0
   for (let sweep = 0; sweep < SWEEPS; sweep += 1) {
-    const [a, b] = sweep % 2 === 0 ? [path.from, path.to] : [path.to, path.from]
+    const [a, b] =
+      sweep % 2 === 0
+        ? [sweepPath.from, sweepPath.to]
+        : [sweepPath.to, sweepPath.from]
     for (let step = 1; step <= MOVES; step += 1) {
       const f = step / MOVES
       // oxlint-disable-next-line eslint/no-await-in-loop -- one move a frame, as a hand drags
@@ -174,12 +223,17 @@ export const recordDrag = async (
   const press = marks.press ?? 0
   const release = marks.release ?? 0
   const idle = marks.idle ?? 0
+  const samples = (await clock?.read()) ?? []
+  const origin = await page.evaluate(() => performance.timeOrigin)
   return {
-    gaps: gapsBetween(times, press, release),
+    frames: framesBetween(times, press, release).map((f) => {
+      const cores = workBetween(samples, origin + f.from, origin + f.to)
+      return { gap: f.to - f.from, ...(cores !== null && { cores }) }
+    }),
     idleGaps: [
-      ...gapsBetween(times, 0, press),
-      ...gapsBetween(times, idle, Number.POSITIVE_INFINITY),
-    ],
+      ...framesBetween(times, 0, press),
+      ...framesBetween(times, idle, Number.POSITIVE_INFINITY),
+    ].map((f) => f.to - f.from),
     moves,
   }
 }
@@ -187,24 +241,97 @@ export const recordDrag = async (
 export interface DragBudget {
   slowFrames: number
   blockedMs: number
+  /** Million instructions a move that were measured to fit the two above (see WORK_FITS) */
+  workFits: number
 }
 
-export const judgeDrag = (r: DragRecord, budget: DragBudget): DragResult => {
-  const slowFrames = r.gaps.filter((g) => g > SLOW_FRAME_MS).length
-  const blocked = r.gaps.reduce((sum, g) => sum + Math.max(0, g - VSYNC_MS), 0)
-  const blockedPerMoveMs = r.moves === 0 ? 0 : blocked / r.moves
+/** The gap this frame's work would have left on a free fast core: whole frames, and never more than it was */
+const ownGap = ({ gap, cores }: DragFrame, end: 'least' | 'most') =>
+  cores === undefined
+    ? gap
+    : Math.min(gap, Math.ceil(workRange(cores, gap)[end] / VSYNC_MS) * VSYNC_MS)
+
+const tally = (gaps: number[], moves: number, budget: DragBudget) => {
+  const slowFrames = gaps.filter((g) => g > SLOW_FRAME_MS).length
+  const blocked = gaps.reduce((sum, g) => sum + Math.max(0, g - VSYNC_MS), 0)
+  const blockedPerMoveMs = moves === 0 ? 0 : blocked / moves
   return {
     blockedPerMoveMs: Math.round(blockedPerMoveMs * 10) / 10,
     over: slowFrames > budget.slowFrames || blockedPerMoveMs > budget.blockedMs,
     slowFrames,
-    stalled: r.idleGaps.some((g) => g > STALL_MS),
-    worstFrameMs: Math.round(Math.max(0, ...r.gaps)),
+    worstFrameMs: Math.round(Math.max(0, ...gaps)),
+  }
+}
+
+/** Million instructions a move, and the share of the main thread's time that ran on slow cores */
+const workOf = ({ frames, moves }: DragRecord) => {
+  const sum = (of: (cores: CoreTime) => number) =>
+    frames.reduce(
+      (n, { cores }) => n + (cores === undefined ? 0 : of(cores)),
+      0
+    )
+  const time = sum((c) => c.fast + c.slow)
+  return {
+    slowShare: time === 0 ? 0 : sum((c) => c.slow) / time,
+    work:
+      moves === 0
+        ? 0
+        : Math.round(
+            sum((c) => c.fastInstructions + c.slowInstructions) / moves / 1e6
+          ),
   }
 }
 
 /**
- * One drag judged, run again while over budget, REDOS times at most: the first attempt within budget, else the least
- * blocked one. Null when every attempt was over budget beside a machine stall
+ * `least`, `most`: over budget at either end of what the slow cores may have cost. `slowed`: the machine gave the page
+ * slow cores for much of the drag, so its time says little; `fits`: it did no more work than is known to fit the budget
+ */
+const verdictOf = (o: {
+  least: boolean
+  most: boolean
+  fits: boolean
+  slowed: boolean
+}): DragResult['verdict'] => {
+  if (!o.most || (o.slowed && o.fits)) {
+    return 'fine'
+  }
+  return o.least ? 'over' : 'undecided'
+}
+
+export const judgeDrag = (r: DragRecord, budget: DragBudget): DragResult => {
+  const at = (end: 'least' | 'most') =>
+    tally(
+      r.frames.map((f) => ownGap(f, end)),
+      r.moves,
+      budget
+    )
+  const least = at('least')
+  const most = at('most')
+  const { work, slowShare } = workOf(r)
+  const timed = r.frames.some((f) => f.cores !== undefined)
+  const verdict = verdictOf({
+    fits: timed && work <= budget.workFits,
+    least: least.over,
+    most: most.over,
+    slowed: slowShare > SLOWED_SHARE,
+  })
+  // What is reported is what decided it: the least the page surely did when over, else the most it may have done
+  const { over: _, ...counts } = verdict === 'over' ? least : most
+  return {
+    ...counts,
+    lateFrames: r.frames.filter((f) => f.gap > SLOW_FRAME_MS).length,
+    slowShare,
+    stalled: r.idleGaps.some((g) => g > STALL_MS),
+    timed,
+    verdict,
+    work,
+  }
+}
+
+/**
+ * One drag judged. By the page's own work: the first attempt that is surely over or within budget, null when none is in
+ * REDOS more. By the wall: run again while over budget, the first attempt within it, else the least blocked one; null
+ * when every attempt was over budget beside a machine stall
  */
 export const measuredDrag = async (
   run: () => Promise<DragRecord>,
@@ -216,16 +343,19 @@ export const measuredDrag = async (
   for (let attempt = 0; attempt <= REDOS; attempt += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- one attempt at a time, each judged before the next
     const result = judgeDrag(await run(), budget)
-    if (!result.over) {
+    if (
+      result.verdict === 'fine' ||
+      (result.timed && result.verdict === 'over')
+    ) {
       return { ...result, redos: attempt }
     }
     attempts.push(result)
     notes.push(
-      `${what}, attempt ${attempt + 1}: over budget (${result.slowFrames} slow frames, ${result.blockedPerMoveMs}ms blocked a move${result.stalled ? ', beside a machine stall' : ''})${attempt < REDOS ? '; run again' : ''}`
+      `${what}, attempt ${attempt + 1}: ${result.timed ? 'undecided on a slow core, at most' : 'over budget'} (${result.slowFrames} slow frames, ${result.blockedPerMoveMs}ms blocked a move${result.stalled ? ', beside a machine stall' : ''})${attempt < REDOS ? '; run again' : ''}`
     )
   }
   const [first] = attempts
-  if (first === undefined || attempts.every((a) => a.stalled)) {
+  if (first === undefined || attempts.every((a) => a.timed || a.stalled)) {
     return null
   }
   let best = first
@@ -391,21 +521,36 @@ export interface DragCase {
   fullscreen: boolean
 }
 
+const clockOf = async (
+  surface: Surface,
+  context: BrowserContext,
+  page: Page
+): Promise<ThreadClock | null> => {
+  const thread =
+    surface.engine === 'chromium'
+      ? await mainThreadOf(page, await context.newCDPSession(page))
+      : await mainThreadByWork(page)
+  return thread === null ? null : watchThread(thread)
+}
+
 const sizeDrag = async (
   surface: Surface,
   url: string,
   c: DragCase,
-  notes: string[]
+  notes: string[],
+  drags: { drag: string; record: DragRecord }[]
 ) => {
-  const { page, close } = await playerReady(
+  const { context, page, close } = await playerReady(
     surface,
     url,
     c.layout,
     c.fullscreen
   )
+  let clock: ThreadClock | null = null
   try {
     await pressNamed(page, 'Lyrics Style')
     await page.locator(SIZE_KNOB).first().waitFor({ timeout: 5000 })
+    clock = await clockOf(surface, context, page)
     return await measuredDrag(
       async () => {
         // Counts the knob's value changes, so a drag that stopped moving the slider can't pass as smooth
@@ -419,7 +564,12 @@ const sizeDrag = async (
             }).observe(knob, { attributeFilter: ['aria-valuenow'] })
           }
         }, SIZE_KNOB)
-        const record = await recordDrag(page, await sliderPath(page, SIZE_KNOB))
+        const record = await recordDrag(
+          page,
+          await sliderPath(page, SIZE_KNOB),
+          clock
+        )
+        drags.push({ drag: c.label, record })
         const changes = await page.evaluate(
           () => window.__sizeChanges?.changes ?? 0
         )
@@ -431,11 +581,15 @@ const sizeDrag = async (
         }
         return record
       },
-      BUDGETS[surface.engine],
+      {
+        ...BUDGETS[surface.engine],
+        workFits: WORK_FITS[surface.engine][c.layout],
+      },
       notes,
       `lyrics size, ${c.label}`
     )
   } finally {
+    clock?.stop()
     await close()
   }
 }
@@ -464,6 +618,7 @@ export const sizeDragAudit =
       errors: string[]
     }> => {
       const notes: string[] = []
+      const drags: { drag: string; record: DragRecord }[] = []
       const values = {
         blockedPerMoveMs: 0,
         redos: 0,
@@ -473,19 +628,25 @@ export const sizeDragAudit =
       }
       for (const c of cases) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- one page at a time: timing
-        const r = await sizeDrag(surface, url, c, notes)
+        const r = await sizeDrag(surface, url, c, notes, drags)
+        // Every frame behind the verdict, whatever it is
+        mkdirSync(ctx.artifactDir, { recursive: true })
+        writeFileSync(
+          path.join(ctx.artifactDir, 'frames.json'),
+          JSON.stringify(drags)
+        )
         if (r === null) {
           return {
             errors: [
-              `machine stalled: lyrics size, ${c.label} over budget beside a stall on all ${REDOS + 1} attempts`,
+              `machine stalled: lyrics size, ${c.label} over budget beside a stall, or undecided on a slow core, on all ${REDOS + 1} attempts (${notes.at(-1) ?? ''})`,
             ],
             samples: [],
           }
         }
         notes.push(
-          `lyrics size, ${c.label}: ${r.slowFrames} frames over ${SLOW_FRAME_MS}ms (budget ${BUDGETS[surface.engine].slowFrames}), ${r.blockedPerMoveMs}ms blocked a move (budget ${BUDGETS[surface.engine].blockedMs}), worst frame ${r.worstFrameMs}ms`
+          `lyrics size, ${c.label}: ${r.slowFrames} frames over ${SLOW_FRAME_MS}ms (budget ${BUDGETS[surface.engine].slowFrames}), ${r.blockedPerMoveMs}ms blocked a move (budget ${BUDGETS[surface.engine].blockedMs}), worst frame ${r.worstFrameMs}ms${r.timed ? ` of the page's own work; ${r.lateFrames} late on the wall, ${r.work}M instructions a move, ${Math.round(100 * r.slowShare)}% of its time on slow cores` : ''}`
         )
-        values.slowDrags += r.over ? 1 : 0
+        values.slowDrags += r.verdict === 'over' ? 1 : 0
         values.slowFrames = Math.max(values.slowFrames, r.slowFrames)
         values.blockedPerMoveMs = Math.max(
           values.blockedPerMoveMs,
