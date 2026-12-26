@@ -18,6 +18,7 @@
     "history.ts",
     "readme",
     "release.ts",
+    "slow-line.ts",
     "smoke.ts",
     "taste",
     "taste.ts",
