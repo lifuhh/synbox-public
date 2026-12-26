@@ -7,8 +7,8 @@
 // - blocked: per move, the drag's frame time past one 60Hz frame (sum over its frames of gap − 16.7ms, divided by the
 //   moves). A drag that runs at 60fps blocks ~0ms a move.
 //
-// Budgets (per drag, per engine: BUDGETS): at most `slowFrames` slow frames and `blockedMs` blocked a move; each drag
-// over budget counts 1 in `slowDrags`, which `check` gates at 0. The raw numbers are reported beside it.
+// Budgets (per drag, by engine and layout: BUDGETS): at most `slowFrames` slow frames and `blockedMs` blocked a move;
+// each drag over budget counts 1 in `slowDrags`, which `check` gates at 0. The raw numbers are reported beside it.
 //
 // Whose time: each gap counts for the frames the page's main thread worked through in it, by its own processor time
 // (engines/thread-clock.ts), and never for more than it lasted. A slow core does a quarter to four fifths of a fast
@@ -25,12 +25,12 @@
 // is judged: one attempt within budget proves the page's own work fits. Before and after each drag the page is watched
 // idle for IDLE_MS: over budget on every attempt, each beside a gap over STALL_MS there, is no sample too.
 //
-// Budgets, from the Lyrics Size slider dragged across its whole track, 120 moves, translation shown, every engine at
-// full speed (2026-10-27, one run each). Last good build (main aacd8177), web: Karaoke Style 3.7ms blocked a move and
-// 0 slow frames, one line 0.1ms and 0. The regression this audit was written for (staging 683e1359, fitSong re-fitting
-// the whole song on every step): web Karaoke Style 48.1ms and 57. Headless WebKit at the phones' 3× scale is slow on
-// both builds (main: Karaoke Style 63.9ms and 60, one line 13.6-18.4ms and 29-43; staging: 94.3ms and 83, one line
-// 12.9-14.7ms), and its runs vary by a third, so its budget catches only a drag about twice as slow as main's.
+// Measured with the Lyrics Size slider dragged across its whole track, 120 moves, translation shown, every engine at
+// full speed. Two regressions stand behind the budgets. fitSong re-fitting the whole song on every step (staging
+// 683e1359, 2026-10-27): web Karaoke Style 48.1ms blocked a move and 57 slow frames, against 3.7ms and 0. The song's
+// unseen copy restyled on every step (until staging 5837ce3e, 2026-12-26): WebKit Karaoke Style 88 to 93ms and 84 to
+// 89, against 19ms and 35. In Chromium that one cost 4ms a move more at most and stays within its budget on a quiet
+// machine: only WebKit's fails for it.
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -53,24 +53,38 @@ const LIMIT_MS = 180_000
 const VSYNC_MS = 1000 / 60
 /** A frame this late is a dropped frame the user sees: three refreshes */
 const SLOW_FRAME_MS = 50
-/** Per engine: the last good build's worst, with headroom for machine noise (see the top of this file) */
+/**
+ * By engine and layout: today's build, with headroom for machine noise, under what a known regression costs. WebKit,
+ * phone on its side (2026-12-26): Karaoke Style blocks 19ms a move with 33 to 35 slow frames, 28 and 36 at most on a
+ * loaded machine; with the song's unseen copy restyled on every step, 88 to 93 and 84 to 89. One line: 7 to 8 and 0 to 2,
+ * loaded 14 and 20
+ */
 const BUDGETS: Record<
   Surface['engine'],
-  { slowFrames: number; blockedMs: number }
+  Record<DragLayout, { slowFrames: number; blockedMs: number }>
 > = {
-  chromium: { blockedMs: 10, slowFrames: 8 },
-  webkit: { blockedMs: 130, slowFrames: 120 },
+  chromium: {
+    karaoke: { blockedMs: 10, slowFrames: 8 },
+    'karaoke-docked': { blockedMs: 10, slowFrames: 8 },
+    'one-line': { blockedMs: 10, slowFrames: 8 },
+  },
+  webkit: {
+    karaoke: { blockedMs: 45, slowFrames: 70 },
+    'karaoke-docked': { blockedMs: 45, slowFrames: 70 },
+    'one-line': { blockedMs: 25, slowFrames: 30 },
+  },
 }
 /**
- * Million instructions a move that fit the budgets above, measured by planting work in the moves of staging 328c47c6
- * (2026-12-26). What a drag has to do is the same on any core, how long it takes is not. Chromium, Karaoke Style:
- * staging 502 to 568, 540 blocked 4.2ms a move, 630 went over at 10.1; one line: staging 158 to 184, 281 blocked 1.4.
- * WebKit, Karaoke Style: staging 1377 to 1449, 1512 blocked 117 to 122, 1566 went over at 132; one line: staging 84 to
- * 90, 413 blocked 38
+ * Million instructions a move that fit the budgets above, measured by planting work in the moves of staging 5837ce3e
+ * (2026-12-26). What a drag has to do is the same on any core, how long it takes is not. Each is under what the
+ * restyled copy cost, so a busy machine can't excuse its return (Karaoke Style: Chromium 422 to 434, WebKit 1249 to 1396).
+ * Chromium, Karaoke Style: staging 216 to 230, 398 blocked at most 2.7ms a move, 436 7.8, 505 went over at 17; one
+ * line: staging 155 to 176, 280 blocked at most 1.9, 454 went over at 21. WebKit, Karaoke Style: staging 216 to 218, 394
+ * blocked 39, 468 went over at 46; one line: staging 82 to 101, 258 blocked 24, 338 went over at 30
  */
 const WORK_FITS: Record<Surface['engine'], Record<DragLayout, number>> = {
-  chromium: { karaoke: 600, 'karaoke-docked': 600, 'one-line': 280 },
-  webkit: { karaoke: 1500, 'karaoke-docked': 1500, 'one-line': 400 },
+  chromium: { karaoke: 400, 'karaoke-docked': 400, 'one-line': 280 },
+  webkit: { karaoke: 380, 'karaoke-docked': 380, 'one-line': 250 },
 }
 /** Over this share of its time on slow cores, a drag was slowed by the machine. The time blocked grows with the share:
  * Chromium, Karaoke Style, the same work each time, at most 7.5 ms a move up to 0.1, 9.3 at 0.12 and over budget from
@@ -583,7 +597,7 @@ const sizeDrag = async (
         return record
       },
       {
-        ...BUDGETS[surface.engine],
+        ...BUDGETS[surface.engine][c.layout],
         workFits: WORK_FITS[surface.engine][c.layout],
       },
       notes,
@@ -645,7 +659,7 @@ export const sizeDragAudit =
           }
         }
         notes.push(
-          `lyrics size, ${c.label}: ${r.slowFrames} frames over ${SLOW_FRAME_MS}ms (budget ${BUDGETS[surface.engine].slowFrames}), ${r.blockedPerMoveMs}ms blocked a move (budget ${BUDGETS[surface.engine].blockedMs}), worst frame ${r.worstFrameMs}ms${r.timed ? ` of the page's own work; ${r.lateFrames} late on the wall, ${r.work}M instructions a move, ${Math.round(100 * r.slowShare)}% of its time on slow cores` : ''}`
+          `lyrics size, ${c.label}: ${r.slowFrames} frames over ${SLOW_FRAME_MS}ms (budget ${BUDGETS[surface.engine][c.layout].slowFrames}), ${r.blockedPerMoveMs}ms blocked a move (budget ${BUDGETS[surface.engine][c.layout].blockedMs}), worst frame ${r.worstFrameMs}ms${r.timed ? ` of the page's own work; ${r.lateFrames} late on the wall, ${r.work}M instructions a move, ${Math.round(100 * r.slowShare)}% of its time on slow cores` : ''}`
         )
         values.slowDrags += r.verdict === 'over' ? 1 : 0
         values.slowFrames = Math.max(values.slowFrames, r.slowFrames)
