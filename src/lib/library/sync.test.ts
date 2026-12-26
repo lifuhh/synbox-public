@@ -88,3 +88,30 @@ test('a library that changes hands during a send keeps its new queue', async () 
   expect(store.get(libraryAtom)).toEqual(emptyLibrary)
   expect(calls).toEqual(['GET /api/me', 'POST /api/me/library'])
 })
+
+test.each([
+  { name: 'sent the same queue first', queue: [bookmark('b')] },
+  { name: 'only added to it', queue: [bookmark('a'), bookmark('b')] },
+])(
+  'a change queued during a send is sent, when another tab $name',
+  async ({ queue }) => {
+    const store = device()
+    let sends = 0
+    const calls = serve('mine', () => {
+      sends += 1
+      if (sends === 1) {
+        store.set(libraryOutboxAtom, queue)
+      }
+    })
+
+    await syncLibrary(store)
+
+    expect(calls).toEqual([
+      'GET /api/me',
+      'POST /api/me/library',
+      'POST /api/me/library',
+      'GET /api/me/library',
+    ])
+    expect(store.get(libraryOutboxAtom)).toEqual([])
+  }
+)
