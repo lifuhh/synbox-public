@@ -64,7 +64,7 @@ let again = false
 
 // Takes the account's newer settings and sends this device's newer ones. One run at a time; a call during a
 // run makes it go round once more
-const syncPrefs = async (reload: (key: string) => void) => {
+export const syncPrefs = async (reload: (key: string) => void) => {
   if (running) {
     again = true
     return
@@ -79,12 +79,14 @@ const syncPrefs = async (reload: (key: string) => void) => {
         break
       }
       const { apply, send } = reconcile(account, localPrefs(), Date.now())
-      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
-      await sendPrefs(send)
+      // Before the send, with nothing awaited since the comparison: a setting changed here meanwhile is
+      // never overwritten
       for (const { key, value, at } of apply) {
         applyAccountPref(key, value, at)
         reload(key)
       }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      await sendPrefs(send)
     } while (again)
   } catch {
     // Offline or the Worker is down: the change times keep what to send for the next try

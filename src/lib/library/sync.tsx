@@ -104,7 +104,12 @@ const syncRound = async (store: Store) => {
     if (store.get(libraryOwnerAtom) !== owner) {
       return
     }
-    store.set(libraryOutboxAtom, (queued) => queued.slice(batch.length))
+    // By what they are, not how many: another tab may have sent the same queue and taken them off already. Compared as
+    // text, since a queue heard from another tab is a fresh copy
+    const sent = new Set(batch.map((op) => JSON.stringify(op)))
+    store.set(libraryOutboxAtom, (queued) =>
+      queued.filter((op) => !sent.has(JSON.stringify(op)))
+    )
     pending = store.get(libraryOutboxAtom)
   }
   let library = await fetchLibrary()
