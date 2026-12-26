@@ -35,11 +35,22 @@ export const romajiVisibilityAtom = atomWithStorage(
   syncedStorage(),
   shownOptions
 )
-export const translationVisibilityAtom = atomWithStorage(
+const storedTranslationVisibilityAtom = atomWithStorage(
   'lyricsShowTranslation',
   true,
   syncedStorage(),
   shownOptions
+)
+// How often the listener has switched the lyrics' layout here (Karaoke Style, the translation). The rows keep where
+// they stand across a switch of theirs; one that arrives from another device, a shared link or full screen draws them
+// at their saved place (stage-lyrics.tsx › useTranslationDock)
+export const lyricsLayoutSwitchesAtom = atom(0)
+export const translationVisibilityAtom = atom(
+  (get) => get(storedTranslationVisibilityAtom),
+  (get, set, shown: boolean) => {
+    set(storedTranslationVisibilityAtom, shown)
+    set(lyricsLayoutSwitchesAtom, get(lyricsLayoutSwitchesAtom) + 1)
+  }
 )
 // Which of a line's two rows under the Japanese comes first: the translation, then the romaji at the foot (the
 // default), or the other way round. One choice for every song, and the order of their two buttons on the rail.
@@ -52,7 +63,7 @@ export const translationFirstAtom = atomWithStorage(
 )
 // Karaoke Style's translation docked under the rows instead of in its own room at the top: one choice for every
 // song, not part of a song's style (nor of a shared link)
-export const translationDockedAtom = atomWithStorage(
+const storedTranslationDockedAtom = atomWithStorage(
   'lyricsTranslationDocked',
   false,
   syncedStorage(),
@@ -237,17 +248,6 @@ const songLyricsStyleAtom = atom<SongLyricsStyle | null>(null)
 const hasOwnStyle = (overrides: LyricsStyleOverrides) =>
   Object.keys(overrides).length > 0
 
-// Whether the listener has moved the lyrics or the translation themselves (a drag let go, docking included), which
-// Reset Positions clears: Lyrics Style offers Reset Positions only then, never because the app nudged a place (Karaoke
-// Style's switch keeps the rows' centre by rewriting their anchor). null on a device from before it existed, set
-// once from whether the places it would reset are away from their start (2026-10-27)
-export const lyricsPositionsDraggedAtom = atomWithStorage<boolean | null>(
-  'lyricsPositionsDragged',
-  null,
-  undefined,
-  { getOnInit: true }
-)
-
 const positionsAway = (style: LyricsStyle, docked: boolean) =>
   style.anchor !== DEFAULT_LYRICS_STYLE.anchor ||
   style.anchorPortrait !== DEFAULT_LYRICS_STYLE.anchorPortrait ||
@@ -262,15 +262,6 @@ export const lyricsStyleSongAtom = atom(
       return
     }
     const overrides = readSongStyle(videoId)
-    if (get(lyricsPositionsDraggedAtom) === null) {
-      set(
-        lyricsPositionsDraggedAtom,
-        positionsAway(
-          { ...readDefaults(get), ...overrides },
-          get(translationDockedAtom)
-        )
-      )
-    }
     set(songLyricsStyleAtom, {
       overrides,
       scope: hasOwnStyle(overrides) ? 'song' : 'all',
@@ -392,7 +383,30 @@ export const lyricsCustomHueAtom = lyricsStyleField('customHue')
 export const lyricsAnchorAtom = lyricsStyleField('anchor')
 export const lyricsAnchorPortraitAtom = lyricsStyleField('anchorPortrait')
 export const lyricsTranslationAnchorAtom = lyricsStyleField('translationAnchor')
-export const lyricsTwoLinesAtom = lyricsStyleField('twoLines')
+// The anchor the docked translation holds the rows up at on this screen, null while it holds them nowhere but their
+// own place: worked out by the stage, never saved
+export const rowsHeldAtAtom = atom<number | null>(null)
+export const translationDockedAtom = atom(
+  (get) => get(storedTranslationDockedAtom),
+  (get, set, docked: boolean) => {
+    if (docked === get(storedTranslationDockedAtom)) {
+      return
+    }
+    // Undocking never moves the rows: where the docked translation held them up is where they stay
+    const held = get(rowsHeldAtAtom)
+    if (!docked && held !== null) {
+      set(lyricsAnchorAtom, held)
+    }
+    set(storedTranslationDockedAtom, docked)
+  }
+)
+export const lyricsTwoLinesAtom = atom(
+  (get) => get(lyricsStyleAtom).twoLines,
+  (get, set, twoLines: boolean) => {
+    applyLyricsStyle(get, set, { twoLines })
+    set(lyricsLayoutSwitchesAtom, get(lyricsLayoutSwitchesAtom) + 1)
+  }
+)
 export const lyricsFontSizeTwoLinesAtom = lyricsStyleField('fontSizeTwoLines')
 export const lyricsScreenSizesAtom = lyricsStyleField('screenSizes')
 
@@ -416,27 +430,22 @@ export const resetLyricsPositionsAtom = atom(null, (get, set) => {
     anchorPortrait: get(lyricsAnchorPortraitAtom),
     translationAnchor: get(lyricsTranslationAnchorAtom),
   }
-  const docked = get(translationDockedAtom)
-  const dragged = get(lyricsPositionsDraggedAtom)
+  const docked = get(storedTranslationDockedAtom)
   applyLyricsStyle(get, set, {
     anchor: DEFAULT_LYRICS_STYLE.anchor,
     anchorPortrait: DEFAULT_LYRICS_STYLE.anchorPortrait,
     translationAnchor: DEFAULT_LYRICS_STYLE.translationAnchor,
   })
-  set(translationDockedAtom, false)
-  set(lyricsPositionsDraggedAtom, false)
+  set(storedTranslationDockedAtom, false)
   return () => {
     applyLyricsStyle(get, set, before)
-    set(translationDockedAtom, docked)
-    set(lyricsPositionsDraggedAtom, dragged)
+    set(storedTranslationDockedAtom, docked)
   }
 })
 
-// Lyrics Style offers Reset Positions while the listener has moved something and it is still away from its start
-export const lyricsPositionsMovedAtom = atom(
-  (get) =>
-    get(lyricsPositionsDraggedAtom) === true &&
-    positionsAway(get(lyricsStyleAtom), get(translationDockedAtom))
+// Lyrics Style offers Reset Positions while something is away from its start: only the listener moves it from there
+export const lyricsPositionsMovedAtom = atom((get) =>
+  positionsAway(get(lyricsStyleAtom), get(storedTranslationDockedAtom))
 )
 
 // The account's newer value for a style key has just been written to the device (src/lib/prefs/sync.tsx):

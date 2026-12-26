@@ -97,3 +97,31 @@ export const overBlock = (top: number, height: number, block: Span) => {
   const centre = top + height / 2
   return centre >= block.top && centre <= block.bottom
 }
+
+// The layouts the rows' anchor places them in, each with its own height and room: one line, Karaoke Style's two rows,
+// and those rows with the translation shown
+export type RowsLayout = 'line' | 'rows' | 'translated'
+// The anchors that are one place on the stage, `saved` the one that is saved; a layout whose room ends short of the
+// place has one under 0 or over 1
+export interface KeptPlace {
+  saved: number
+  at: Partial<Record<RowsLayout, number>>
+}
+
+// The rows' place once the listener switched the layout: `kept` as it is after the switch, its `saved` what to save.
+// `stands` is the anchor that keeps them where they stood. Switched back, a layout gets the very anchor it had, so
+// switching to and fro moves nothing; and a place its room can't hold is not saved, only drawn as near as it goes
+export const keptThrough = (
+  kept: KeptPlace | null,
+  saved: number,
+  from: RowsLayout,
+  to: RowsLayout,
+  stands: number
+): KeptPlace => {
+  const at = kept?.saved === saved ? kept.at : { [from]: saved }
+  const next = at[to] ?? stands
+  return {
+    at: { ...at, [to]: next },
+    saved: next >= 0 && next <= 1 ? next : saved,
+  }
+}
