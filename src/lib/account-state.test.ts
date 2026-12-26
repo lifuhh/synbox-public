@@ -10,11 +10,10 @@ const account = (id: string): SignedInMe => ({
 const mine = account('mine')
 const fresh: DeviceMemory = { hinted: false, last: null, owner: null }
 const nobody = { user: null }
+const last = (memory: Partial<DeviceMemory>) =>
+  resolveAccount(undefined, { ...fresh, ...memory })
 
 test('until the check answers, the device draws who it last knew', () => {
-  const last = (memory: Partial<DeviceMemory>) =>
-    resolveAccount(undefined, { ...fresh, ...memory })
-
   expect(last({ last: mine, owner: 'mine' })).toEqual({
     last: { me: mine, state: 'user' },
     state: 'unknown',
