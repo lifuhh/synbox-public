@@ -194,7 +194,7 @@ const UPDATE_CHECK_MS = 60 * 60 * 1000
 const ACTIVATE_TIMEOUT_MS = 3000
 
 let updateReady = false
-// Where the page is leaving to on the new version, once it is; the last page asked for wins
+// The page to load once the new version is active, while it is being activated; the last one asked for wins
 let leavingTo: string | null = null
 
 // Activates the waiting version, then loads `href` on it. The plugin reloads on a controller change instead,
@@ -209,8 +209,12 @@ const loadOnNewVersion = async (href: string) => {
   const load = () => {
     if (!loaded) {
       loaded = true
+      const to = leavingTo ?? href
+      // This page stays up until the load lands, and for good if it never does. The next page change is asked about
+      // afresh: it loads its own address instead, or opens in the app if something here can't be cut off by now
+      leavingTo = null
       leavePage()
-      window.location.assign(leavingTo ?? href)
+      window.location.assign(to)
     }
   }
   setTimeout(load, ACTIVATE_TIMEOUT_MS)
