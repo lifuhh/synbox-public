@@ -1,5 +1,5 @@
 // The lyrics' saved place is the listener's: only their own move writes it (a drop, docking or undocking, a switch of
-// the layout, Reset Positions). What a screen can fit is worked out from it and never saved. Karaoke Style, five cases:
+// the layout, Reset Positions). What a screen can fit is worked out from it and never saved. Karaoke Style, six cases:
 // - docked, own: a saved place this screen can't draw as it is (the translation docked under rows at the foot; the
 //   translation on its own over the rows). The song opens, the window resizes (a phone turns upright and back), the
 //   text size changes and changes back, and on desktop the player goes full screen and back (docked, from Theater,
@@ -13,6 +13,9 @@
 // - shared: a link with a style, opened by a viewer who docks the translation: nothing of it is saved;
 // - moved: a rows' place that arrives from elsewhere takes them onto the translation on its own, nothing resized: it
 //   ends clear of them or docked (`leftOver`);
+// - squeezed: the largest size, the song's tallest rows under a translation of two rows, so there is no room beside
+//   them and the translation on its own is drawn docked. The rows are put at each height of the stage in turn: every time
+//   they and the translation come to rest, docked or not, and stay (`dockSwings`);
 // - pressed: Translations hidden and shown, Karaoke Style off and on, twice each, by the player's own controls: the
 //   saved place ends as it began (`roundTrips`), for rows moved off the foot and for rows nobody has moved.
 // Each failure counts 1 and says what was written or how far it moved.
@@ -65,6 +68,15 @@ const PLACE_KEYS = [
 const SIZE_KEY = 'lyricsFontSizeTwoLines'
 const LARGEST = 'the largest size'
 
+/** Inside the line with the song's tallest rows under a translation of two rows, 143.7 to 154.4 s */
+const TIGHT_SEC = 144
+/** The rows' places tried there, from the top down: low enough, docking lifts them */
+const TIGHT_PLACES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9']
+/** On desktop, a window as low as a phone on its side: a taller one always has room beside the rows, or under them */
+const TIGHT_SIZE = { height: 390, width: 844 }
+/** Writes of the docked mark one place may take: taken off to be measured, and set */
+const DOCK_WRITES = 2
+
 const KARAOKE = {
   lyricsShowTranslation: 'true',
   lyricsTwoLines: JSON.stringify({ default: true, theater: true }),
@@ -84,6 +96,7 @@ interface Opening {
 declare global {
   interface Window {
     __opening?: Opening
+    __dockWrites?: number
   }
 }
 
@@ -171,8 +184,8 @@ const watchOpening = ({ forMs, waitedMs }: Record<string, number>) => {
   requestAnimationFrame(look)
 }
 
-/** Waits until the rows' floor and the translation have come to rest */
-const rested = async (page: Page): Promise<void> => {
+/** Waits until the rows' floor and the translation have come to rest; false when they never did */
+const rested = async (page: Page): Promise<boolean> =>
   await page.evaluate(
     async ({ frames, least, most }) => {
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
@@ -207,10 +220,10 @@ const rested = async (page: Page): Promise<void> => {
         }
         requestAnimationFrame(look)
       })
+      return still >= frames
     },
     { frames: REST_FRAMES, least: SETTLE_MS, most: REST_LIMIT_MS }
   )
-}
 
 /** The player on a line of the song, Karaoke Style on and held still */
 const openOnce = async (
@@ -536,6 +549,61 @@ const movedOver = async (
   }
 }
 
+/**
+ * The first of the rows' places at which the translation, with no room beside them, never settles between docked and on
+ * its own, if any. Judged by rest and by writes, not by time: an undock and a dock in one commit leave no trace in a frame
+ */
+const swingAt = async (
+  visit: (prefs: Record<string, string>) => ReturnType<typeof karaokePage>
+): Promise<{ note: string | null; docked: number }> => {
+  const { page, close } = await visit({
+    ...KARAOKE,
+    [SIZE_KEY]: '1.1',
+    lyricsAnchor: '0.2',
+    lyricsTranslationAnchor: '0.5',
+    lyricsTranslationDocked: 'false',
+  })
+  try {
+    await page.evaluate(() => {
+      window.__dockWrites = 0
+      const area = document.querySelector('[data-lyric-rows-area]')
+      if (area === null) {
+        throw new Error('no rows on the player')
+      }
+      new MutationObserver((records) => {
+        window.__dockWrites = (window.__dockWrites ?? 0) + records.length
+      }).observe(area, { attributeFilter: ['data-docked'] })
+    })
+    let docked = 0
+    let own = '0.5'
+    for (const place of TIGHT_PLACES) {
+      /* oxlint-disable eslint/no-await-in-loop -- one place at a time, on one page */
+      await page.evaluate(() => {
+        window.__dockWrites = 0
+      })
+      await setElsewhere(page, 'lyricsAnchor', place)
+      // Another saved place of its own, so it is worked out from nothing, as in a song just opened: once docked, it stays
+      // so while only the rows move
+      own = own === '0.5' ? '0.52' : '0.5'
+      await setElsewhere(page, 'lyricsTranslationAnchor', own)
+      const still = await rested(page)
+      const written = await page.evaluate(() => window.__dockWrites ?? 0)
+      if (!still || written > DOCK_WRITES) {
+        return {
+          docked,
+          note: `with the rows' place at ${place}, the translation was docked and taken off ${written} times${still ? '' : ', and never came to rest'}`,
+        }
+      }
+      const at = await translationAt(page)
+      docked += at?.docked === true ? 1 : 0
+      /* oxlint-enable eslint/no-await-in-loop */
+    }
+    return { docked, note: null }
+  } finally {
+    await close()
+  }
+}
+
 const placeAudit = async (
   surface: Surface,
   url: string,
@@ -543,6 +611,7 @@ const placeAudit = async (
 ): Promise<{ samples: Sample[]; errors: string[] }> => {
   const notes: string[] = []
   const values = {
+    dockSwings: 0,
     floorDetours: 0,
     leftOver: 0,
     openMoves: 0,
@@ -740,6 +809,23 @@ const placeAudit = async (
   if (over !== null) {
     values.leftOver = 1
     notes.push(`moved: the rows came to rest over the translation: ${over}`)
+  }
+
+  const swing = await swingAt(
+    async (prefs) =>
+      await visit('squeezed', prefs, {
+        from: `${url}?t=${TIGHT_SEC}`,
+        ...(surface.kind === 'desktop' && { size: TIGHT_SIZE }),
+      })
+  )
+  if (swing.note !== null) {
+    values.dockSwings = 1
+    notes.push(`squeezed: ${swing.note}`)
+  } else if (swing.docked === 0) {
+    // Room beside the rows at every place: nothing was judged
+    throw new Error(
+      'squeezed: the translation on its own was never drawn docked'
+    )
   }
 
   for (const anchor of ['0.5', null]) {

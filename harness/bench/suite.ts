@@ -270,12 +270,13 @@ const lyricPlace = (name: string, view: View): Benchmark => ({
     count('leftOver'),
     count('translationLost'),
     count('floorDetours'),
+    count('dockSwings'),
   ],
   run: lyricPlaceAudit(view.surface),
   runs: 1,
   scope: probe('lyric-place', [PLAYER], []),
   surface: view.surface,
-  title: `The lyrics' saved place in ${name} (${view.label}), Karaoke Style: opening a song or a shared style, a resize or a turn, full screen and the text size write none of it and give the rows back their place, the first frame draws the lyrics where they stay, Translations or Karaoke Style off and on ends on the number it began with, rows moved onto the translation don't stay over it, the translation on its own stands where a page opened at that window and size has it, and the docked rows go straight to a new size's place`,
+  title: `The lyrics' saved place in ${name} (${view.label}), Karaoke Style: opening a song or a shared style, a resize or a turn, full screen and the text size write none of it and give the rows back their place, the first frame draws the lyrics where they stay, Translations or Karaoke Style off and on ends on the number it began with, rows moved onto the translation don't stay over it, the translation on its own stands where a page opened at that window and size has it, the docked rows go straight to a new size's place, and with no room beside the rows the translation settles docked or not`,
 })
 
 /**
