@@ -13,14 +13,14 @@ import { firstScreenIn } from '@/lib/first-screen'
 import { LibrarySync } from '@/lib/library/sync'
 import { OfflineSync } from '@/lib/offline/sync'
 import { PrefsSync } from '@/lib/prefs/sync'
+// Registers the service worker, and swaps a new deploy in at the next page change
+import { isInstalledPhone } from '@/lib/pwa'
 import { listenForSearchKey } from '@/lib/search-key'
 
 import LandingPage from './_root/pages/landing-page'
-import RootLayout from './_root/root-layout'
 
 import './globals.css'
-// Registers the service worker, and swaps a new deploy in at the next page change
-import '@/lib/pwa'
+import RootLayout from './_root/root-layout'
 import '@/lib/selectable-links'
 
 // Dev-only: the static `import.meta.env.DEV` check drops the lab from production builds
@@ -99,6 +99,9 @@ const prefetchPages = () => {
   }
 }
 
+// The installed app keeps its Home beside the routes (shared/kept-home.tsx)
+const keepsHome = isInstalledPhone()
+
 const App = () => {
   // After the first screen is in, so the prefetch never competes with it
   useEffect(() => {
@@ -132,8 +135,11 @@ const App = () => {
             }
           />
         )}
-        <Route element={<RootLayout />}>
-          <Route index element={<LandingPage />} />
+        <Route
+          element={
+            <RootLayout keptHome={keepsHome ? <LandingPage /> : undefined} />
+          }>
+          <Route index element={keepsHome ? null : <LandingPage />} />
           <Route
             path='/v/:videoId'
             element={

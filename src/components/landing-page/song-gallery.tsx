@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { PlayIcon } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, use, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { ListenCount } from '@/components/shared/listen-count'
@@ -8,7 +8,8 @@ import LoadError from '@/components/shared/load-error'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SongMenu } from '@/components/watch/song-menu'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { observeEveryMove } from '@/lib/near-view'
+import { observeEveryMove, observeShownRect } from '@/lib/near-view'
+import { PageShown } from '@/lib/page-shown'
 import { useGallerySongs } from '@/lib/react-query/queries-and-mutations'
 import { scrollMotion } from '@/lib/reduced-motion'
 import { markStuck } from '@/lib/stuck-row'
@@ -106,7 +107,7 @@ const useListBox = (list: HTMLElement | null, scroller: HTMLElement | null) => {
   const [box, setBox] = useState({ top: 0, width: 0 })
   useEffect(() => {
     const measure = () => {
-      if (list === null || scroller === null) {
+      if (list === null || scroller === null || list.clientWidth === 0) {
         return
       }
       const top =
@@ -155,6 +156,7 @@ const VirtualRows = ({
     gap: GAP_PX,
     getScrollElement: () => scroller,
     observeElementOffset: observeEveryMove,
+    observeElementRect: observeShownRect,
     overscan: 2,
     paddingEnd: PAD_PX,
     paddingStart: PAD_PX,
@@ -212,6 +214,8 @@ const watchStuck = (
   // The top bar showing or hiding moves where the title sticks, without a scroll
   heading.addEventListener('transitionend', update)
   return () => {
+    // Home kept behind another tab keeps this title: marked, it would hold that page's top scrim
+    markStuck(heading, false)
     scroller?.removeEventListener('scroll', update)
     heading.removeEventListener('transitionend', update)
   }
@@ -225,6 +229,7 @@ const SongGallery = () => {
   const [list, setList] = useState<HTMLDivElement | null>(null)
   const scroller = section?.closest<HTMLElement>('[data-scroll-top]') ?? null
   const title = useRef<HTMLHeadingElement>(null)
+  const shown = use(PageShown)
   // Only the rows near the view exist, so the titles' fonts come ahead of the scroll
   useTitleFonts(songs.map((song) => `${song.title}${song.author}`).join(''))
 
@@ -232,10 +237,10 @@ const SongGallery = () => {
   // had already carried cards under a see-through title for a frame or two
   useEffect(() => {
     const heading = title.current
-    return heading === null || section === null
+    return heading === null || section === null || !shown
       ? undefined
       : watchStuck(heading, section, scroller)
-  }, [scroller, section])
+  }, [scroller, section, shown])
 
   // Brings the gallery's start up under the title, from above it or from deep in it. Scrolling up brings the
   // top bar back, so the start goes under the whole bar

@@ -532,6 +532,9 @@ const driveCarousel = (
 
   // Keep the same slide centred when the row changes size (rotation, window resize)
   const observer = new ResizeObserver(() => {
+    if (track.clientWidth === 0) {
+      return
+    }
     const index = glide ? glide.to : centred
     stopGlide()
     swipe = null

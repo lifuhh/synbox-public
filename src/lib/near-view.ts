@@ -1,4 +1,4 @@
-import { observeElementOffset } from '@tanstack/react-virtual'
+import { observeElementOffset, observeElementRect } from '@tanstack/react-virtual'
 
 // For a list that builds only what is near its view (useVirtualizer › observeElementOffset). The virtualizer draws at
 // once only what a scroll brings near, and a timer tells it when scrolling has stopped. A jump made just before that
@@ -10,4 +10,13 @@ export const observeEveryMove: typeof observeElementOffset = (instance, tell) =>
       tell(offset, true)
     }
     tell(offset, scrolling)
+  })
+
+// The same list's observeElementRect. Its page put away (shared/kept-home.tsx) has no size: the list keeps what it had,
+// so it is whole on the first frame it shows again
+export const observeShownRect: typeof observeElementRect = (instance, tell) =>
+  observeElementRect(instance, (rect) => {
+    if (rect.height > 0) {
+      tell(rect)
+    }
   })

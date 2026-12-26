@@ -12,6 +12,7 @@ import { Link, useLocation } from 'react-router'
 
 import { requestPageRefresh } from '@/lib/home-refresh'
 import { resumeSongAtom } from '@/lib/listening/store'
+import { pageScroller } from '@/lib/page-scroller'
 import { applyWaitingUpdate, isInstalledPhone } from '@/lib/pwa'
 import { scrollMotion } from '@/lib/reduced-motion'
 import { tabTap } from '@/lib/tab-tap'
@@ -67,11 +68,6 @@ const TABS: {
 
 // The player, a song's reader and the admin pages own the whole screen; every other page gets the tabs
 const TAB_PAGES = /^\/(?:search|library|you|playlists(?:\/[^/]+)?|about)?$/u
-
-// The page's scroller: its box marked data-scroll-top, else the document
-const pageScroller = () =>
-  document.querySelector<HTMLElement>('[data-scroll-top]') ??
-  document.scrollingElement
 
 // Within this many pixels of the top counts as at the top (iOS reports a pull past the top as negative)
 const TOP_SLACK_PX = 2

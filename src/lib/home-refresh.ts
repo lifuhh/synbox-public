@@ -1,6 +1,7 @@
 // A tab page's refresh. Tapping its dock tab at the top (tab-bar.tsx), with no update waiting, asks the page showing
 // under that tab to refresh; the page draws the pull-down spinner while it does (page-refresh.tsx). Home and Library
 // take it
+import { pageScroller } from '@/lib/page-scroller'
 import { scrollMotion } from '@/lib/reduced-motion'
 
 const listeners = new Map<string, () => void>()
@@ -29,9 +30,7 @@ export const requestPageRefresh = (path: string) => {
 // button on the Library page): at its top the page refreshes, else it goes back to the top. False when no page at
 // `path` takes it
 export const refreshOrScrollUp = (path: string) => {
-  const scroller =
-    document.querySelector<HTMLElement>('[data-scroll-top]') ??
-    document.scrollingElement
+  const scroller = pageScroller()
   if ((scroller?.scrollTop ?? 0) > 2) {
     scroller?.scrollTo({ behavior: scrollMotion(), top: 0 })
     return true

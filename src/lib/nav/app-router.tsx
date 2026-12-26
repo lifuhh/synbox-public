@@ -63,21 +63,21 @@ const kindOf = (from: Shown, to: Shown): NavKind => {
     to.action === NavigationType.Pop && (osAnimated ?? (touch && !appAsked))
   osAnimated = false
   appAskedAt = Number.NEGATIVE_INFINITY
-  if (
-    skipped ||
-    typeof document.startViewTransition !== 'function' ||
-    otherTransitionRuns()
-  ) {
+  if (skipped || otherTransitionRuns()) {
     return 'none'
   }
-  return navKind({
+  const kind = navKind({
     from: from.location.pathname,
+    installed: isInstalledPhone(),
     osAnimated: drawn,
     reducedMotion: reducedMotion(),
     replace: to.action === NavigationType.Replace,
     to: to.location.pathname,
     touch,
   })
+  return kind === 'swap' || typeof document.startViewTransition === 'function'
+    ? kind
+    : 'none'
 }
 
 // React Router's BrowserRouter, with one addition: every page change passes through here, which decides how it
@@ -99,7 +99,10 @@ history.push = (to, state) => {
 // Runs `commit` (the new page's render) inside a view transition of that kind. The attribute goes when it is
 // done or failed, unless a later page change already took over
 let running: ViewTransition | null = null
-const moveTo = (kind: Exclude<NavKind, 'none'>, commit: () => void) => {
+const moveTo = (
+  kind: Exclude<NavKind, 'none' | 'swap'>,
+  commit: () => void
+) => {
   const root = document.documentElement
   root.dataset.nav = kind
   const transition = document.startViewTransition(() => {
@@ -117,6 +120,18 @@ const moveTo = (kind: Exclude<NavKind, 'none'>, commit: () => void) => {
     }
   }
   void settle()
+}
+
+// Tab to tab in the installed app: the new page at once, under a page-coloured veil that fades off it
+// (root-layout.tsx). One layer's opacity, so nothing of the page is drawn again for it, and taps go through
+const SWAP_MS = 150
+const swapTo = (commit: () => void) => {
+  // A page still sliding is done with: its pictures would lie over this one
+  running?.skipTransition()
+  flushSync(commit)
+  document
+    .querySelector('[data-page-veil]')
+    ?.animate({ opacity: [1, 0] }, { duration: SWAP_MS, easing: 'ease-out' })
 }
 
 // Resolves once the page change being drawn is over; null when none is. Its snapshots are pictures laid over the
@@ -166,9 +181,15 @@ const AppRouter = ({ children }: { children: ReactNode }) => {
           })
           return
         }
-        moveTo(kind, () => {
-          setShown(to)
-        })
+        // The page last asked for, not always `to`: a slide cut short by a tab still renders, after the tab's page
+        const commit = () => {
+          setShown(asked.current)
+        }
+        if (kind === 'swap') {
+          swapTo(commit)
+        } else {
+          moveTo(kind, commit)
+        }
       }),
     []
   )

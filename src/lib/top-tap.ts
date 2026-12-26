@@ -1,4 +1,5 @@
 import { requestPageRefresh } from '@/lib/home-refresh'
+import { pageBox } from '@/lib/page-scroller'
 import { applyWaitingUpdate, reloadPage } from '@/lib/pwa'
 import { scrollMotion } from '@/lib/reduced-motion'
 
@@ -10,10 +11,7 @@ const TOP_SLACK_PX = 2
 // (Home, Library: the spinner and a new order, no blank reload), else reloads
 export const topTap = () => {
   // The page's own box (data-scroll-top) and the document, which scrolls on the wide watch page
-  const scrolled = [
-    document.querySelector<HTMLElement>('[data-scroll-top]'),
-    document.scrollingElement,
-  ].filter(
+  const scrolled = [pageBox(), document.scrollingElement].filter(
     (box): box is Element => box !== null && box.scrollTop > TOP_SLACK_PX
   )
   if (scrolled.length === 0) {
