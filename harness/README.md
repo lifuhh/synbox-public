@@ -75,7 +75,7 @@ When it fails:
 
 | Failure | Do |
 | --- | --- |
-| A static check | Its output's last lines are printed. Fix it. |
+| A static check | Its output's last lines are printed, for the tests every failing test's file and name with its error. All of it is in the run's folder (`runs/<run>/test.txt`, `typecheck.txt`, …), whose path is printed with it. Fix it. |
 | `size`: `initialJsKB 355.8 > budget 327` | Find what grew (the failing step lists the first-load files). If the growth is intended, raise that number in `harness/budgets.json` in the same PR, with the reason under `$why` and in the PR description. |
 | `layout-<page>-<view>`: `smallTargets 1 > budget 0` | The lines below name each offending element and its box, then the path of a screenshot. Fix the layout. A budget raise here needs the same written reason. |
 | `no sample: opened state "x", step 2 (press button "Library"): … never showed` | The control a state presses is gone or renamed. Put its accessible name back, or update the state in `OPENED_STATES` (the evaluator, its own PR). |

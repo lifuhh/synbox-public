@@ -381,8 +381,11 @@ export interface PageMap {
   unmapped: string[]
 }
 
-export const pageMap = (top: string, audited: string[]): PageMap => {
-  const graph = graphAt(top)
+export const pageMap = (
+  top: string,
+  audited: string[],
+  graph: Graph
+): PageMap => {
   const { routes, layout } = routeModules(top)
   const pageFiles = new Set(
     [...routes.values()].filter((f): f is string => f !== null)
@@ -664,6 +667,8 @@ export const selectBenches = (
     audited: string[]
     /** The diff, when the caller has it (tests); else the working tree against its merge base with staging */
     changed?: Changed
+    /** The import graph, when the caller has it (tests, which select many times): reading it parses every source */
+    graph?: Graph
   }
 ): Selection => {
   const all = (
@@ -692,9 +697,9 @@ export const selectBenches = (
         'full'
       )
     }
-    const graph = graphAt(repo.top)
+    const graph = opts.graph ?? graphAt(repo.top)
     let pages: PageMap | null = null
-    const map = () => (pages ??= pageMap(repo.top, opts.audited))
+    const map = () => (pages ??= pageMap(repo.top, opts.audited, graph))
     const narrowed = narrow(repo.top, changed, map, graph)
     const hit = affects(repo, changed.base, narrowed.files, map)
     hit.notes.unshift(...narrowed.notes)

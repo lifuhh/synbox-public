@@ -5,11 +5,14 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { isRecord } from './json'
 import { isDocs } from './reuse'
-import { pageMap, routeModules, selectBenches } from './scope'
+import { graphAt, pageMap, routeModules, selectBenches } from './scope'
 import type { Repo } from './store'
 import type { Benchmark } from './types'
 
 const top = path.resolve(import.meta.dirname, '../..')
+// Read once for every test here: each selection used to parse all of src/ again, several times, and a test ran out of
+// its 5 s on a loaded machine
+const graph = graphAt(top)
 // The routes the layout audits visit: src/app.tsx's, minus harness/routes.json › skip (probes/layout.ts reads them
 // through Bun's import.meta.dir, which the test runner lacks)
 const audited = () => {
@@ -62,6 +65,7 @@ const select = (files: string[], exports?: Map<string, Set<string> | 'all'>) =>
     audited: audited(),
     changed: { base: 'base', exports, files },
     full: false,
+    graph,
   })
 const ran = (s: ReturnType<typeof select>) => [...s.run.keys()].toSorted()
 
@@ -74,7 +78,7 @@ describe('scope', () => {
   })
 
   test('a page-only module narrows to its page; the stylesheet and root layout are every page', () => {
-    const map = pageMap(top, audited())
+    const map = pageMap(top, audited(), graph)
     expect(map.unmapped).toEqual([])
     const landing = 'src/_root/pages/landing-page.tsx'
     expect(map.shell.has(landing)).toBe(false)

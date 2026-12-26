@@ -6,7 +6,7 @@
 // for the committed tree only when every selected step ran. A docs-only commit after a passing verdict reuses it.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { buildWorkingTree } from './build'
@@ -23,6 +23,7 @@ import { serveBuild } from './server'
 import { storeDir, writeVerdict } from './store'
 import type { Repo } from './store'
 import { SUITE } from './suite'
+import { failingTests } from './test-report'
 import { isExact } from './types'
 import type { Benchmark, Sample, Status, Verdict } from './types'
 
@@ -184,6 +185,15 @@ const sh = async (
 
 const tail = (text: string, lines = 15) =>
   text.trim().split('\n').slice(-lines).join('\n')
+
+/** A static check that failed: each failing test by name, or the end of what it printed, and where all of it is */
+const staticFailure = (script: string, out: string, log: string): string => {
+  const named = script === 'test' ? failingTests(out) : []
+  return [
+    ...(named.length > 0 ? [`${named.length} failed`, ...named] : [tail(out)]),
+    `full output: ${log}`,
+  ].join('\n')
+}
 
 export interface CheckResult {
   status: Status
@@ -369,6 +379,8 @@ export const runCheck = async (
   const exact = SUITE.filter(isExact)
   const { selection, selected } = choose(repo, exact, opts)
 
+  const runId = `check-${new Date().toISOString().replaceAll(/[:.]/gu, '-').slice(0, 19)}`
+
   const phases = async (): Promise<void> => {
     if (stamped) {
       const t = Date.now()
@@ -419,8 +431,13 @@ export const runCheck = async (
       ? STATIC.map(async (script) => {
           const t = Date.now()
           const r = await sh(repo.top, 'bun', ['run', script])
+          const log = path.join(
+            storeDir(repo, 'bench', 'runs', runId),
+            `${script.replace(':', '-')}.txt`
+          )
+          writeFileSync(log, r.out)
           say({
-            detail: r.ok ? '' : tail(r.out),
+            detail: r.ok ? '' : staticFailure(script, r.out, log),
             ms: Date.now() - t,
             name: script,
             status: r.ok ? 'pass' : 'fail',
@@ -445,7 +462,6 @@ export const runCheck = async (
     })
     replayFonts(storeDir(repo, 'bench', 'fixtures', 'fonts'))
     replayYouTubeApi(storeDir(repo, 'bench', 'fixtures', 'youtube'))
-    const runId = `check-${new Date().toISOString().replaceAll(/[:.]/gu, '-').slice(0, 19)}`
     const measureOne = async (bench: Benchmark): Promise<void> => {
       const artifactDir = storeDir(repo, 'bench', 'runs', runId, bench.id)
       const t = Date.now()
