@@ -1,4 +1,6 @@
-import { beforeEach, expect, test, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
+
+import { until } from '@/lib/testing/until'
 
 import { beginStage, reportFraction } from './progress'
 import { encodeJobs, STORAGE_KEY } from './queue'
@@ -13,6 +15,10 @@ import {
   setGenerationExpanded,
   startGeneration,
 } from './store'
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 // Every request hangs until it is aborted, so started jobs stay running
 beforeEach(() => {
@@ -80,7 +86,7 @@ test('a video YouTube keeps to youtube.com fails before the backend is asked, wi
   vi.stubGlobal('fetch', fetchMock)
 
   store.startGeneration({ mode: 'new', videoId: YOUTUBE_ONLY })
-  await vi.waitFor(() => {
+  await until(() => {
     expect(store.getGenerationState().jobs[0].status.kind).toBe('failed')
   })
   const [job] = store.getGenerationState().jobs
@@ -94,7 +100,7 @@ test('a video YouTube keeps to youtube.com fails before the backend is asked, wi
 
   // Any other video still goes to the backend
   store.startGeneration({ mode: 'new', videoId: 'b'.repeat(11) })
-  await vi.waitFor(() => {
+  await until(() => {
     expect(fetchMock).toHaveBeenCalled()
   })
 })
@@ -112,14 +118,12 @@ test('a stream the backend hands over with a resume line is asked again at once,
   vi.resetModules()
   const store = await import('./store')
   const asked: string[] = []
-  const askedAt: number[] = []
   const hanging = globalThis.fetch
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (!url.endsWith('/validate')) {
       return await hanging(url, init)
     }
     asked.push(typeof init.body === 'string' ? init.body : '')
-    askedAt.push(Date.now())
     // The first stream ends after 270 s with the job still running; the next one replays it from the start
     return asked.length === 1
       ? ndjson([
@@ -138,15 +142,15 @@ test('a stream the backend hands over with a resume line is asked again at once,
         ])
   })
 
+  // At once: the clock stands still, so a retry's wait (1.5 s) or a reconnect's (2 s) would never end
+  vi.useFakeTimers()
   store.startGeneration({ mode: 'new', videoId: 'h'.repeat(11) })
-  await vi.waitFor(() => {
+  await until(() => {
     expect(store.getGenerationState().jobs[0].video?.title).toBe('Handed Over')
   })
   const [job] = store.getGenerationState().jobs
   expect(asked).toHaveLength(2)
   expect(asked[1]).toBe(asked[0])
-  // At once: not after a retry's wait (1.5 s) or a reconnect's (2 s)
-  expect(askedAt[1] - askedAt[0]).toBeLessThan(500)
   expect(JSON.parse(asked[0])).toMatchObject({ resume: true })
   expect(job.status).toMatchObject({ kind: 'running', phase: 'transcribe' })
   expect(job.reconnectingSince).toBeNull()
@@ -257,7 +261,7 @@ test('a second press while the song is being checked asks the backend once and s
         })
   )
   const first = requestGeneration({ mode: 'new', videoId })
-  await vi.waitFor(() => {
+  await until(() => {
     expect(checks).toHaveBeenCalledTimes(1)
   })
   expect(generationPhase(getGenerationState(), videoId)).toBe('checking')
@@ -340,7 +344,7 @@ test('a press after the link warmed a cold backend waits for that one check and 
   )
   warmGeneration(videoId)
   const pressed = store.requestGeneration({ mode: 'new', videoId })
-  await vi.waitFor(() => {
+  await until(() => {
     expect(checks).toHaveLength(1)
   })
   checks[0](Response.json({ ok: true }))
@@ -424,7 +428,7 @@ test('a song left days ago is never shown as going: it reads as ready once its s
   const day = 24 * 60 * MINUTE
   const { asked, store } = await reopen(3 * day, 3 * day - 6 * MINUTE)
   expect(store.activeCount(store.getGenerationState())).toBe(0)
-  await vi.waitFor(() => {
+  await until(() => {
     expect(store.getGenerationState().jobs[0].status.kind).toBe('complete')
   })
   // Asking the generating service about a song that failed would start, and pay for, a second run
@@ -435,7 +439,7 @@ test('a song left days ago with nothing saved since says so, and runs again only
   const day = 24 * 60 * MINUTE
   // Its lyrics from before this run are not this run's
   const { asked, store } = await reopen(3 * day, 9 * day)
-  await vi.waitFor(() => {
+  await until(() => {
     expect(store.getGenerationState().jobs[0].status).toMatchObject({
       code: undefined,
       kind: 'failed',
@@ -448,7 +452,7 @@ test('a song left days ago with nothing saved since says so, and runs again only
 
 test('a song that finished while the page was away is ready before the generating service answers', async () => {
   const { aborted, asked, store } = await reopen(20 * MINUTE, 5 * MINUTE)
-  await vi.waitFor(() => {
+  await until(() => {
     expect(store.getGenerationState().jobs[0].status.kind).toBe('complete')
   })
   expect(aborted).toEqual(asked)
@@ -456,7 +460,7 @@ test('a song that finished while the page was away is ready before the generatin
 
 test('a song out of touch can be dismissed, which ends its stream', async () => {
   const { aborted, asked, store } = await reopen(5 * MINUTE, null)
-  await vi.waitFor(() => {
+  await until(() => {
     expect(asked).toHaveLength(1)
   })
   expect(store.activeCount(store.getGenerationState())).toBe(1)

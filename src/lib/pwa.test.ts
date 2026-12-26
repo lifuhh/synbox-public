@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vite-plus/test'
 
+import { until } from '@/lib/testing/until'
+
 import { holdUpdate } from './update-hold'
 
 const worker = vi.hoisted((): { ready: (() => void) | null } => ({
@@ -35,7 +37,7 @@ it('lets a later page change through when the load it asked for never lands', as
   holdUpdate({ holds: () => playing })
   const { openOnNewVersion } = await import('./pwa')
   // Registers once the first screen is in
-  await vi.waitFor(() => {
+  await until(() => {
     expect(worker.ready).not.toBeNull()
   })
   worker.ready?.()
@@ -43,13 +45,13 @@ it('lets a later page change through when the load it asked for never lands', as
   // Two presses before the load is asked for: one load, of the last
   expect(openOnNewVersion('/gallery')).toBe(true)
   expect(openOnNewVersion('/you')).toBe(true)
-  await vi.waitFor(() => {
+  await until(() => {
     expect(loads).toEqual(['/you'])
   })
 
   // The page is still here: the next press loads its own address
   expect(openOnNewVersion('/search')).toBe(true)
-  await vi.waitFor(() => {
+  await until(() => {
     expect(loads).toEqual(['/you', '/search'])
   })
 
