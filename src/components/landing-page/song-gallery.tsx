@@ -8,6 +8,7 @@ import LoadError from '@/components/shared/load-error'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SongMenu } from '@/components/watch/song-menu'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { observeEveryMove } from '@/lib/near-view'
 import { useGallerySongs } from '@/lib/react-query/queries-and-mutations'
 import { scrollMotion } from '@/lib/reduced-motion'
 import { markStuck } from '@/lib/stuck-row'
@@ -153,6 +154,7 @@ const VirtualRows = ({
     estimateSize: () => rowHeight,
     gap: GAP_PX,
     getScrollElement: () => scroller,
+    observeElementOffset: observeEveryMove,
     overscan: 2,
     paddingEnd: PAD_PX,
     paddingStart: PAD_PX,
