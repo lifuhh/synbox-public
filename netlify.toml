@@ -38,6 +38,49 @@ X-Content-Type-Options = "nosniff"
 Referrer-Policy = "strict-origin-when-cross-origin"
 Strict-Transport-Security = "max-age=31536000; includeSubDomains"
 
+# The pages without an address of their own (netlify/page-address.ts › pageAddress) stay out of search results, also for a
+# crawler that is served as a person is. A song's /versions page is left to the app and the function: a pattern for it that
+# matched too much would take every song out of the results
+[[headers]]
+for = "/admin"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/library"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/lyrics/*"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/playlists"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/playlists/*"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/search"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/whats-new"
+[headers.values]
+X-Robots-Tag = "noindex"
+
+[[headers]]
+for = "/you"
+[headers.values]
+X-Robots-Tag = "noindex"
+
 # A stale service worker would pin every visitor to an old deploy
 [[headers]]
 for = "/sw.js"
@@ -72,6 +115,39 @@ Cache-Control = "public, max-age=31536000, immutable"
 for = "/assets/*.css"
 [headers.values]
 Cache-Control = "public, max-age=31536000, immutable"
+
+# The page-head function writes a page's own title, picture and address into its HTML. A person doesn't need it, since the
+# app does the same once it runs, and would wait for the function to start. So it runs for a request without Sec-Fetch-Mode,
+# which every current browser sends (Safari since 16.4) and a plain HTTP client doesn't, and for the crawlers and previews
+# below by name even when they send it, as those that drive a real browser do.
+# Pages only: a file (a path with a dot) keeps the headers above, which an Edge Function's answer would lose. Not Home: here
+# it would be marked noindex (harness/smoke.ts › securityHeaders)
+[[edge_functions]]
+function = "page-head"
+path = "/*"
+excludedPath = ["/", "/assets/*", "/api/*", "/*.*"]
+[edge_functions.header]
+Sec-Fetch-Mode = false
+
+# Each name as its owner documents it (read 2026-12-26):
+#   Googlebot, Google-InspectionTool   developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers
+#   bingbot                            blogs.bing.com/webmaster/2022/4/Announcing-user-agent-change-for-Bing-crawler-bingbot
+#   Applebot                           support.apple.com/119829
+#   facebookexternalhit                developers.facebook.com/documentation/sharing/webmasters/web-crawlers
+#   WhatsApp/                          developers.facebook.com/documentation/business-messaging/whatsapp/link-previews
+#   Discordbot                         docs.discord.com/developers/link-previews/component-embeds
+#   Slackbot                           api.slack.com/robots
+#   kakaotalk-scrap                    devtalk.kakao.com/t/scrap/33984
+#   Twitterbot                         developer.x.com/en/docs/x-for-websites/cards/guides/getting-started
+#   TelegramBot                        not documented by Telegram; radar.cloudflare.com/bots/directory/telegrambot
+# LINE and iMessage: their owners document no name for previews. Both are reported to call themselves facebookexternalhit
+[[edge_functions]]
+function = "page-head"
+path = "/*"
+excludedPath = ["/", "/assets/*", "/api/*", "/*.*"]
+[edge_functions.header]
+Sec-Fetch-Mode = true
+User-Agent = "(Googlebot|Google-InspectionTool|bingbot|Applebot|facebookexternalhit|WhatsApp/|Discordbot|Slackbot|kakaotalk-scrap|Twitterbot|TelegramBot)"
 
 # Sign-in, account and admin routes live in the auth Worker (worker/). Proxying them keeps its session cookie
 # first-party on synbox.io
