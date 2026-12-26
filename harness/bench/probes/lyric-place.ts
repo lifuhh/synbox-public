@@ -6,6 +6,10 @@
 //   where that turns Karaoke Style off and on again). None may write a place (`placeWrites`), each way back must show
 //   the rows where they were (`placesLost`), and the first frame that draws the lyrics has them where they stay
 //   (`openMoves`);
+// - own, too: the translation stands where a page opened at that window and size draws it, after each change and after
+//   its way back (`translationLost`);
+// - docked, too: on the largest size and back the rows' floor goes straight to its new place, never past either end
+//   (`floorDetours`);
 // - shared: a link with a style, opened by a viewer who docks the translation: nothing of it is saved;
 // - moved: a rows' place that arrives from elsewhere takes them onto the translation on its own, nothing resized: it
 //   ends clear of them or docked (`leftOver`);
@@ -39,6 +43,9 @@ const REST_FRAMES = 30
 const REST_LIMIT_MS = 15_000
 /** Past this a move is a move; below it, subpixel rounding */
 const MOVED_PX = 1
+/** The same against another page: the search for the rows' size ends up to 2.5% apart by the size it started from
+ * (stage-lyrics.tsx › fitSong), and the translation stands on top of the rows */
+const FIT_PX = 4
 /** How long the lyrics are watched from their first drawn frame, and from the last of their fonts if that comes later */
 const OPEN_MS = 1000
 /** The app waited for the fonts when it kept the lyrics unseen this long. Under its own 3 s, as a busy page sees them
@@ -56,6 +63,7 @@ const PLACE_KEYS = [
   `lyricsStyle:${PLAYER_SONG}`,
 ]
 const SIZE_KEY = 'lyricsFontSizeTwoLines'
+const LARGEST = 'the largest size'
 
 const KARAOKE = {
   lyricsShowTranslation: 'true',
@@ -208,7 +216,7 @@ const rested = async (page: Page): Promise<void> => {
 const openOnce = async (
   surface: Surface,
   url: string,
-  prefs: Record<string, string>
+  { prefs, size }: Opened
 ) => {
   const player = LAYOUT_PAGES.find((p) => p.name === 'player')
   if (player === undefined) {
@@ -219,12 +227,15 @@ const openOnce = async (
     for (const [key, value] of Object.entries(stored)) {
       localStorage.setItem(key, value)
     }
-  }, prefs)
+  }, prefs ?? {})
   await opened.context.addInitScript(watchOpening, {
     forMs: OPEN_MS,
     waitedMs: WAITED_MS,
   })
   try {
+    if (size) {
+      await opened.page.setViewportSize(size)
+    }
     await opened.page.goto(url, { waitUntil: 'commit' })
     await player.ready(opened.page)
     await twoRowsHeld(opened.page)
@@ -240,12 +251,12 @@ const openOnce = async (
 const karaokePage = async (
   surface: Surface,
   url: string,
-  prefs: Record<string, string>,
+  as: Opened,
   again: (waitedMs: number) => void
 ) => {
   /* oxlint-disable eslint/no-await-in-loop -- one page at a time */
   for (let n = 0; n < OPENINGS; n += 1) {
-    const opened = await openOnce(surface, url, prefs)
+    const opened = await openOnce(surface, url, as)
     const late = await opened.page.evaluate(
       () => window.__opening?.fontsLateAfter ?? null
     )
@@ -288,6 +299,36 @@ const floorAt = async (page: Page): Promise<number | null> =>
       : null
   })
 
+interface Place {
+  docked: boolean
+  /** From the lyrics' own top: where it hangs from docked, its centre on its own (watchOpening) */
+  at: number
+}
+/** Where the translation stands */
+const translationAt = async (page: Page): Promise<Place | null> =>
+  await page.evaluate(() => {
+    const layer = document.querySelector('[data-lyric-layer]')
+    const line = layer?.querySelector('p[data-bench][data-span]')
+    if (!(layer && line)) {
+      return null
+    }
+    const { bottom, top } = line.getBoundingClientRect()
+    const from = layer.getBoundingClientRect().top
+    const docked = line.closest('[data-docked-slot]') !== null
+    return { at: (docked ? top : (top + bottom) / 2) - from, docked }
+  })
+
+const samePlace = (a: Place | null, b: Place | null, within: number) =>
+  a !== null &&
+  b !== null &&
+  a.docked === b.docked &&
+  Math.abs(a.at - b.at) <= within
+
+const placeText = (place: Place | null) =>
+  place === null
+    ? 'nowhere'
+    : `${place.docked ? 'docked' : 'on its own'} at ${place.at.toFixed(1)}px`
+
 /** A stored value as another tab sets it: the path of a value that arrives from elsewhere, and no menu to open */
 const setElsewhere = async (page: Page, name: string, next: string | null) => {
   await page.evaluate(
@@ -311,11 +352,73 @@ const setElsewhere = async (page: Page, name: string, next: string | null) => {
   )
 }
 
+/** What a page is opened with, besides its saved places */
+interface Opened {
+  prefs?: Record<string, string>
+  size?: { width: number; height: number }
+}
+
 /** A change of the screen or the size, and its way back */
 interface Change {
   name: string
   there: (page: Page) => Promise<void>
   back: (page: Page) => Promise<void>
+  /** How a page opens there at once; none where it can't (full screen) or Karaoke Style is off there (upright) */
+  opened?: Opened
+}
+
+/**
+ * How far past its two ends the rows' floor goes on the way from one place to the next, in px. Read from each layout as
+ * it is about to be painted (a ResizeObserver runs between layout and paint). The first layout at the new size is always
+ * among them, and a floor sent past an end is there or eases on from there, so the count doesn't depend on speed
+ */
+const floorDetour = async (
+  page: Page,
+  change: (page: Page) => Promise<void>
+): Promise<number> => {
+  const watch = await page.evaluateHandle(() => {
+    const places: number[] = []
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
+    const read = () => {
+      const layer = document.querySelector('[data-lyric-layer]')
+      const floor = document.querySelector('[data-lyric-floor]')
+      if (layer && floor) {
+        places.push(
+          floor.getBoundingClientRect().bottom -
+            layer.getBoundingClientRect().top
+        )
+      }
+    }
+    read()
+    const painted = new ResizeObserver(read)
+    const area = document.querySelector('[data-lyric-rows-area]')
+    // The floor's own box, the docked place and the spacer under them: a floor that moves resizes one of them
+    for (const box of [
+      ...(area?.querySelectorAll('[data-lyric-floor], [data-docked-slot]') ??
+        []),
+      area?.querySelector('.player-lyrics-overlay')?.nextElementSibling,
+    ]) {
+      if (box) {
+        painted.observe(box)
+      }
+    }
+    return {
+      stop: () => {
+        read()
+        painted.disconnect()
+        return places
+      },
+    }
+  })
+  await change(page)
+  await rested(page)
+  const places = await watch.evaluate((w) => w.stop())
+  await watch.dispose()
+  const ends = [places[0], places.at(-1) ?? places[0]]
+  return Math.max(
+    Math.min(...ends) - Math.min(...places),
+    Math.max(...places) - Math.max(...ends)
+  )
 }
 
 const fullScreen = async (page: Page, on: boolean) => {
@@ -333,16 +436,18 @@ const changesOn = (surface: Surface, page: Page): Change[] => {
     throw new Error('the page has no viewport size')
   }
   const { height, width } = size
+  const smaller = { height: 700, width: 1100 }
   const changes: Change[] = [
     {
       back: async () => {
         await page.setViewportSize({ height, width })
       },
       name: surface.kind === 'desktop' ? 'a smaller window' : 'a turn upright',
+      ...(surface.kind === 'desktop' && { opened: { size: smaller } }),
       there: async () => {
         await page.setViewportSize(
           surface.kind === 'desktop'
-            ? { height: 700, width: 1100 }
+            ? smaller
             : { height: width, width: height }
         )
       },
@@ -351,7 +456,8 @@ const changesOn = (surface: Surface, page: Page): Change[] => {
       back: async () => {
         await setElsewhere(page, SIZE_KEY, null)
       },
-      name: 'the largest size',
+      name: LARGEST,
+      opened: { prefs: { [SIZE_KEY]: '1.1' } },
       there: async () => {
         await setElsewhere(page, SIZE_KEY, '1.1')
       },
@@ -437,11 +543,13 @@ const placeAudit = async (
 ): Promise<{ samples: Sample[]; errors: string[] }> => {
   const notes: string[] = []
   const values = {
+    floorDetours: 0,
     leftOver: 0,
     openMoves: 0,
     placeWrites: 0,
     placesLost: 0,
     roundTrips: 0,
+    translationLost: 0,
   }
   const wrote = (
     kase: string,
@@ -460,14 +568,65 @@ const placeAudit = async (
   const visit = async (
     kase: string,
     prefs: Record<string, string>,
-    from = at
+    { from = at, size }: { from?: string; size?: Opened['size'] } = {}
   ) =>
-    await karaokePage(surface, from, prefs, (waitedMs) => {
+    await karaokePage(surface, from, { prefs, size }, (waitedMs) => {
       fontsLate += 1
       notes.push(
         `${kase}: opened again, a font still to come ${(waitedMs / 1000).toFixed(1)}s after the lyrics were laid out`
       )
     })
+
+  // The translation on its own is held to where a page opened that way draws it: this page before any change, or one
+  // opened at the change. Docked it hangs from the rows' floor, which `placesLost` holds
+  const translationJudge = async (
+    page: Page,
+    seeds: Record<string, string>
+  ) => {
+    const home = await translationAt(page)
+    const openedAt = async (name: string, { prefs, size }: Opened) => {
+      const { page: fresh, close } = await visit(
+        `own, opened at ${name}`,
+        { ...seeds, ...prefs },
+        { size }
+      )
+      try {
+        return await translationAt(fresh)
+      } finally {
+        await close()
+      }
+    }
+    return async ({ name, opened }: Change, way: 'there' | 'back') => {
+      if (way === 'there' && !opened) {
+        return
+      }
+      const now = await translationAt(page)
+      const wanted =
+        way === 'there' && opened ? await openedAt(name, opened) : home
+      if (!samePlace(now, wanted, way === 'there' ? FIT_PX : MOVED_PX)) {
+        values.translationLost += 1
+        notes.push(
+          `own: ${way === 'there' ? 'at' : 'back from'} ${name}, the translation stood ${placeText(now)}; a page opened that way has it ${placeText(wanted)}`
+        )
+      }
+    }
+  }
+
+  const judgeFloor = async (page: Page, changes: Change[]) => {
+    const largest = changes.find((change) => change.name === LARGEST)
+    for (const way of ['there', 'back'] as const) {
+      const px = largest
+        ? // oxlint-disable-next-line eslint/no-await-in-loop -- there, then back
+          await floorDetour(page, largest[way])
+        : 0
+      if (px > MOVED_PX) {
+        values.floorDetours += 1
+        notes.push(
+          `docked: ${way === 'there' ? 'to' : 'back from'} ${LARGEST}, the rows' floor went ${px.toFixed(1)}px past where it was and where it came to rest`
+        )
+      }
+    }
+  }
 
   const screens = async (kase: string, prefs: Record<string, string>) => {
     const seeds = { ...KARAOKE, ...prefs }
@@ -493,7 +652,10 @@ const placeAudit = async (
       if (kase === 'own') {
         await page.screenshot({ path: shot })
       }
-      for (const change of changesOn(surface, page)) {
+      const changes = changesOn(surface, page)
+      const judge =
+        kase === 'own' ? await translationJudge(page, seeds) : undefined
+      for (const change of changes) {
         /* oxlint-disable eslint/no-await-in-loop -- one change at a time, on one page */
         const before = await floorAt(page)
         const saves: boolean[] = []
@@ -510,6 +672,7 @@ const placeAudit = async (
             )
           )
           saved = now
+          await judge?.(change, way)
         }
         // There and back count once: a correction made in steps lands on one way or on both, from run to run
         if (saves.includes(true)) {
@@ -527,6 +690,9 @@ const placeAudit = async (
           )
         }
         /* oxlint-enable eslint/no-await-in-loop */
+      }
+      if (kase === 'docked') {
+        await judgeFloor(page, changes)
       }
     } finally {
       await close()
@@ -553,7 +719,7 @@ const placeAudit = async (
     const { page, close } = await visit(
       'shared',
       { ...KARAOKE, ...prefs },
-      `${at}&style=${SHARED_STYLE}`
+      { from: `${at}&style=${SHARED_STYLE}` }
     )
     try {
       const asked = Object.fromEntries(
