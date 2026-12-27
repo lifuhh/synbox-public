@@ -853,8 +853,12 @@ const changesSeen = async (page: Page, full: number) => {
     await arrive(page, '/')
     const hidden = Object.entries(recorded).flatMap(([name, frames]) => {
       const gap = pillStall(frames, full)
-      if (gap === null) {
-        seen[name] ??= frames
+      // A fault on frames that came on time counts, whichever recording it is in
+      if (
+        gap === null &&
+        (!(name in seen) || judgeDock(frames, full).length > 0)
+      ) {
+        seen[name] = frames
       }
       return gap === null || name in seen
         ? []

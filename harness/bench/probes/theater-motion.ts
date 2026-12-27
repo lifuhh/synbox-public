@@ -15,8 +15,8 @@
 // wrong", not how many frames. Dropped frames (a frame gap over 1.5 refreshes while anything moves) are reported, not
 // judged: a headless browser's frame clock is uneven. A jump or pop across a stalled frame (over probes/motion.ts ›
 // `stallLimit`: 50ms, or three median frames) is the machine's, not counted: the toggle is recorded again, up to
-// TRIES times in all, and each way judged on its first recording where no stall hid a jump; if none, the audit has no
-// sample (`machine stalled`). Seen on a loaded machine: entering, no frame for 4 s after the press, then the end layout.
+// TRIES times in all, and each way judged on its first recording where no stall hid a jump, or the first with a fault
+// in frames on time; if none, the audit has no sample (`machine stalled`). Seen on a loaded machine: entering, no frame for 4 s after the press, then the end layout.
 // A gap is the longer of two clocks': when the frames were read, and the time their animations are drawn at
 // (document.timeline.currentTime). Under load a frame can be read on time and drawn late, or the other way round. A pop
 // in a frame over LATE_FRAMES refreshes after the one before, short of a stall, is not counted either: a fade covers
@@ -477,6 +477,9 @@ interface Judged {
 const sinceLast = (prev: Frame, cur: Frame) =>
   Math.max(cur.t - prev.t, cur.clock - prev.clock)
 
+const faulty = (j: Judged) =>
+  j.teleports.size + j.scaleReversals.size + j.detachments.size > 0
+
 const EDGES = ['l', 'r', 't', 'b'] as const
 type Size = Record<'w' | 'h', number>
 
@@ -780,7 +783,8 @@ export const theaterRun = async (
       await page.mouse.up()
     }
     // In and out, again while a stall hid a jump in either way (probes/motion.ts › "stall"); each way is judged on
-    // its first recording where none did
+    // its first recording where none did, or the first with a fault in frames that came on time, stall or not: a part
+    // that pops only now and then would otherwise be recorded again until it doesn't
     const attempts: { enter: Recorded; exit: Recorded }[] = []
     const kept: Partial<Record<'enter' | 'exit', Judged>> = {}
     const stalls: string[] = []
@@ -815,7 +819,9 @@ export const theaterRun = async (
       ] as const) {
         const j = judge(way, rec)
         stalledFrames += j.stalledFrames
-        if (j.stall === null) {
+        if (faulty(j)) {
+          kept[way] = j
+        } else if (j.stall === null) {
           kept[way] ??= j
         } else {
           stalls.push(
