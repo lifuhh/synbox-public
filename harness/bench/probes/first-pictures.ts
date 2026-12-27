@@ -11,8 +11,8 @@
 //
 // A song can be in the row and in another of Home's lists, and that list may ask for its picture first: which list
 // is in first varies from load to load (2 of 10 on a desktop with the row's answer held back 400ms, 2026-12-26). So
-// `aheadOfLargest` leaves out the pictures another list shows too, or has shown: the gallery draws rows under a page
-// that is still short, and drops them once the lists above it are in.
+// `aheadOfLargest` leaves out the pictures another list had before the row came, also those it has dropped since: the
+// gallery draws rows under a page that is still short, and drops them once the lists above it are in.
 //
 // Then the page is turned (on desktop, its window made smaller) and turned back: the row keeps its song.
 
@@ -74,7 +74,7 @@ const widthAfterLayout = () => {
   }
 }
 
-// In the page: the row's pictures by address, the one under its middle, and every picture another list has had
+// In the page: the row's pictures by address, the one under its middle, and every picture another list had before it
 const look = () => {
   const row = document.querySelector('[data-bench=carousel]')
   const view = row?.getBoundingClientRect()
@@ -109,24 +109,23 @@ const look = () => {
   }
 }
 
-// In the page, before its scripts: marks when the row's first card is there, and each picture that comes in another list
+// In the page, before its scripts: marks each picture another list has until the row's first is there, and then that
 const watchLists = () => {
-  const seen = new WeakSet<HTMLImageElement>()
-  let row = false
-  new MutationObserver(() => {
+  const elsewhere = new Set<string>()
+  const watcher = new MutationObserver(() => {
     for (const image of document.images) {
-      if (seen.has(image)) {
-        continue
-      }
-      seen.add(image)
-      if (image.closest('[data-bench=carousel]') === null) {
-        performance.mark(`elsewhere ${image.src}`)
-      } else if (!row) {
-        row = true
+      if (image.closest('[data-bench=carousel]') !== null) {
+        watcher.disconnect()
         performance.mark('row')
+        return
+      }
+      if (!elsewhere.has(image.src)) {
+        elsewhere.add(image.src)
+        performance.mark(`elsewhere ${image.src}`)
       }
     }
-  }).observe(document, { childList: true, subtree: true })
+  })
+  watcher.observe(document, { childList: true, subtree: true })
 }
 
 // How many of a turn and the turn back leave the row on another song
@@ -249,7 +248,7 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
         .filter(({ shared }) => shared > 0)
         .map(
           ({ name, shared }) =>
-            `not counted: ${shared} asked for earlier that another list shows too, the row ${name}`
+            `not counted: ${shared} asked for earlier that another list had first, the row ${name}`
         ),
       ...pages
         .filter(({ turnedAway }) => turnedAway > 0)

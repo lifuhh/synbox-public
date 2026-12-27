@@ -865,18 +865,19 @@ const toMiddle = async (
     if (Math.abs(off) <= MIDDLE_PX) {
       return
     }
-    if (attempt > 1) {
+    if (attempt > REDOS) {
+      break
+    }
+    if (attempt > 0) {
       notes.push(
         `${label}: the block stood ${px(off)}px off the middle after a drag there; dragged again`
       )
       // oxlint-disable-next-line eslint/no-await-in-loop -- the player settles before the next drag
       await playerStill(page)
     }
-    if (attempt <= REDOS) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one drag after the other
-      const frames = await recordedDrag(page, ROWS, -off)
-      drags.push({ frames, from, what: `${label}, the block to the middle` })
-    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one drag after the other
+    const frames = await recordedDrag(page, ROWS, -off)
+    drags.push({ frames, from, what: `${label}, the block to the middle` })
   }
   throw new Error(
     `${label}: the block stood ${px(off)}px off the middle after ${REDOS + 1} drags there`
