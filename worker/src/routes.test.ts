@@ -309,3 +309,33 @@ test("a list's listens by id refuses a malformed id or more than the cap, and an
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({ listens: {} })
 })
+
+test('only a deleted account is said to be deleted, whoever asks', async () => {
+  const { call, db } = await setup()
+  const ask = async (id: unknown) => {
+    const response = await call('/api/me/deleted', {
+      body: JSON.stringify({ id }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    })
+    return response.ok ? await response.json() : response.status
+  }
+  const account = async () => {
+    await db
+      .prepare(
+        `insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+         values ('gone', 'Gone', 'gone@x', 1, 0, 0)`
+      )
+      .run()
+  }
+  await account()
+  expect(await ask('gone')).toEqual({ deleted: false })
+  expect(await ask('nobody-ever')).toEqual({ deleted: false })
+  expect(await ask(null)).toBe(400)
+  await db.prepare(`delete from "user" where "id" = 'gone'`).run()
+  expect(await ask('gone')).toEqual({ deleted: true })
+  expect(await ask('me')).toEqual({ deleted: false })
+  // Put back from a backup
+  await account()
+  expect(await ask('gone')).toEqual({ deleted: false })
+})

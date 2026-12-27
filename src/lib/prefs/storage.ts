@@ -36,6 +36,9 @@ const OWNER_KEY = 'prefsOwner'
 // The settings changed here since then by anyone else: nobody signed in, or the next account
 const OTHERS_KEY = 'prefsChangedByOthers'
 const othersSchema = z.array(z.string())
+// The three notes above say whose each setting is: they change with the settings, never on their own
+export const isPrefsNote = (key: string) =>
+  key === TIMES_KEY || key === OWNER_KEY || key === OTHERS_KEY
 
 export const prefsOwner = () => {
   try {
@@ -206,24 +209,35 @@ export const applyAccountPref = (key: string, value: unknown, at: number) => {
   writeTimes({ ...readTimes(), [key]: at })
 }
 
+// The owner's settings on this device: every one but what someone else changed since
+export const ownersPrefs = () => {
+  const others = new Set(readOthers())
+  return Object.keys(localPrefs()).filter((key) => !others.has(key))
+}
+
+// Puts these settings back to their defaults and leaves the rest to whoever signs in next. Their times go too: a time
+// with no value would still be sent, as a setting put back to its default
+export const dropPrefs = (dropped: string[], reload: (key: string) => void) => {
+  writeTimes(
+    Object.fromEntries(
+      Object.entries(readTimes()).filter(([key]) => !dropped.includes(key))
+    )
+  )
+  for (const key of dropped) {
+    writePref(key, null)
+    reload(key)
+  }
+  localStorage.removeItem(OTHERS_KEY)
+  localStorage.removeItem(OWNER_KEY)
+}
+
 // The settings on this device become `userId`'s. Of another account's, only what someone else changed since stays; the
 // rest goes back to its default, so nothing of one account reaches another
 export const claimPrefs = (userId: string, reload: (key: string) => void) => {
   const owner = prefsOwner()
   try {
     if (owner !== null && owner !== userId) {
-      const others = new Set(readOthers())
-      const theirs = Object.keys(localPrefs()).filter((key) => !others.has(key))
-      // The times too: a time with no value would still be sent, as a setting put back to its default
-      writeTimes(
-        Object.fromEntries(
-          Object.entries(readTimes()).filter(([key]) => others.has(key))
-        )
-      )
-      for (const key of theirs) {
-        writePref(key, null)
-        reload(key)
-      }
+      dropPrefs(ownersPrefs(), reload)
     }
     localStorage.removeItem(OTHERS_KEY)
     localStorage.setItem(OWNER_KEY, userId)

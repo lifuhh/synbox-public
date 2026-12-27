@@ -1,10 +1,10 @@
 import { useAtom } from 'jotai'
-import { atomWithStorage } from 'jotai/utils'
 import { useCallback } from 'react'
 
 import { useAccess } from '@/lib/auth'
 import { syncedStorage } from '@/lib/prefs/storage'
 import { returningVisitor } from '@/lib/pwa'
+import { atomWithStorage } from '@/lib/stored-atom'
 
 import raw from './entries.json'
 import { parseEntries, whatsNewUnread } from './model'

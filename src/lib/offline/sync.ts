@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { createStore, del, get, set, values } from 'idb-keyval'
+import { clear, createStore, del, get, set, values } from 'idb-keyval'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 
@@ -349,6 +349,16 @@ const runOnce = (sync: () => Promise<void>) => {
       runOnce(next)
     }
   })()
+}
+
+// A deleted account's songs leave this device. A sync still on its way would write them back, so it is let end first
+export const forgetOfflineSongs = async () => {
+  queued = null
+  await running
+  await clear(songStore)
+  localStorage.removeItem(MINE_KEY)
+  localStorage.removeItem(SYNCED_AT_KEY)
+  setStatus({ failed: 0, kind: 'idle', syncedAt: null })
 }
 
 // A sync asked for by the offline page (on opening, or its Refresh button); bumps a counter the hook watches
