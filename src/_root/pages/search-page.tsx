@@ -5,7 +5,7 @@ import {
   PlayIcon,
   SearchIcon,
 } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 
 import {
@@ -28,6 +28,8 @@ import { Input, InputField } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { wheelSideways } from '@/hooks/wheel-sideways'
+import { leftInSearchField, rememberSearchField } from '@/lib/nav/page-tab'
+import { isInstalledPhone } from '@/lib/pwa'
 import {
   useGetLyricsBySongId,
   useGetSimilarSongs,
@@ -548,12 +550,19 @@ const SearchPage = () => {
   const field = useRef<HTMLInputElement>(null)
   // The field's text: what was typed, set again to the query whenever the query changes (a pill, Back). Kept in
   // state rather than remounting the field per query, so Clear Search empties it without taking its focus
-  const [typed, setTyped] = useState(query)
+  // The installed app shows it as it was left, searched or not
+  const address = params.toString()
+  const [typed, setTyped] = useState(
+    () => (isInstalledPhone() ? leftInSearchField(address) : null) ?? query
+  )
   const [shownQuery, setShownQuery] = useState(query)
   if (query !== shownQuery) {
     setShownQuery(query)
     setTyped(query)
   }
+  useEffect(() => {
+    rememberSearchField(address, typed)
+  }, [address, typed])
   // Under 360px wide the full text runs past the field, as Home's does
   const roomy = useMediaQuery('(min-width: 22.5rem)')
   // Results for a search show under the field: the hint's line is kept for them, so it never pushes them down

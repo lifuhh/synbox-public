@@ -8,11 +8,12 @@ import {
 } from 'react-router'
 import type { Location } from 'react-router'
 
+import { pageScroller } from '@/lib/page-scroller'
 import { isInstalledPhone, openOnNewVersion } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
 
-import { rememberTab } from './page-tab'
-import { rememberScroll, restoreScroll } from './scroll-memory'
+import { addressForLoad, openedByTab, rememberTab, tabOf } from './page-tab'
+import { rememberScroll, restoreScroll, tabPlace } from './scroll-memory'
 import { isTabRoot, navKind } from './transition-kind'
 import type { NavKind } from './transition-kind'
 
@@ -47,8 +48,6 @@ export const skipNextNavTransition = () => {
   skipUntil = performance.now() + SKIP_WINDOW_MS
 }
 
-const tabKey = (pathname: string) => `tab:${pathname}`
-
 // Another view transition (Lock Landscape's turn, Theater Mode) is drawing: a second one would cut it short
 const otherTransitionRuns = () => {
   const { transition, theaterMove } = document.documentElement.dataset
@@ -73,6 +72,7 @@ const kindOf = (from: Shown, to: Shown): NavKind => {
     osAnimated: drawn,
     reducedMotion: reducedMotion(),
     replace: to.action === NavigationType.Replace,
+    tabChange: tabOf(from.location) !== tabOf(to.location),
     to: to.location.pathname,
     touch,
   })
@@ -94,7 +94,7 @@ history.go = (delta) => {
 }
 const push = history.push.bind(history)
 history.push = (to, state) => {
-  if (!openOnNewVersion(history.createHref(to))) {
+  if (!openOnNewVersion(addressForLoad(history.createHref(to), state))) {
     push(to, state)
   }
 }
@@ -168,6 +168,10 @@ export const navSettled = (): Promise<void> | null => {
   return over()
 }
 
+// One page of one tab, whatever its query: Privacy can be open in Home and in You, each at its own place
+const samePage = (a: Location, b: Location) =>
+  a.pathname === b.pathname && tabOf(a) === tabOf(b)
+
 const AppRouter = ({ children }: { children: ReactNode }) => {
   const [shown, setShown] = useState<Shown>({
     action: history.action,
@@ -183,13 +187,10 @@ const AppRouter = ({ children }: { children: ReactNode }) => {
         const to = { action, location }
         asked.current = to
         rememberTab(from.location, location, action)
-        const samePage = from.location.pathname === location.pathname
-        if (!samePage) {
+        if (!samePage(from.location, location)) {
           rememberScroll(
             from.location.key,
-            ...(isTabRoot(from.location.pathname)
-              ? [tabKey(from.location.pathname)]
-              : [])
+            tabPlace(tabOf(from.location), from.location)
           )
         }
         const kind = kindOf(from, to)
@@ -220,18 +221,23 @@ const AppRouter = ({ children }: { children: ReactNode }) => {
   useLayoutEffect(() => {
     const from = previous.current
     previous.current = shown
-    const { pathname, key } = shown.location
-    if (from === shown || from.location.pathname === pathname) {
+    const { location } = shown
+    const { pathname, key } = location
+    if (from === shown || samePage(from.location, location)) {
       return
+    }
+    if (from.location.pathname === pathname) {
+      // Open in both tabs: the same box shows it, still at the other tab's place
+      pageScroller()?.scrollTo({ behavior: 'instant', top: 0 })
     }
     if (shown.action === NavigationType.Pop) {
       restoreScroll(key)
     } else if (
       shown.action === NavigationType.Push &&
       isInstalledPhone() &&
-      isTabRoot(pathname)
+      (isTabRoot(pathname) || openedByTab(location.state) !== undefined)
     ) {
-      restoreScroll(tabKey(pathname))
+      restoreScroll(tabPlace(tabOf(location), location))
     }
   }, [shown])
 

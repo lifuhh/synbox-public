@@ -225,6 +225,8 @@ export const useGetKaraokeById = (
 export const useSearchVideos = (query: string) =>
   useQuery({
     enabled: query.length > 0,
+    gcTime: HOUR_MS,
+
     queryFn: async ({ signal }) => await searchVideos(query, signal),
     queryKey: [QUERY_KEYS.SEARCH_VIDEOS, query],
     retry: false,
@@ -234,6 +236,8 @@ export const useSearchVideos = (query: string) =>
 export const useSearchLibrary = (query: string) =>
   useQuery({
     enabled: query.length > 0,
+    gcTime: HOUR_MS,
+
     queryFn: async ({ signal }) => await searchLibrary(query, signal),
     queryKey: [QUERY_KEYS.SEARCH_LIBRARY, query],
     retry: false,
@@ -243,6 +247,8 @@ export const useSearchLibrary = (query: string) =>
 export const useGetSimilarSongs = (videoId: string) =>
   useQuery({
     enabled: videoId.length > 0,
+    gcTime: HOUR_MS,
+
     queryFn: async ({ signal }) => await getSimilarSongs(videoId, signal),
     queryKey: [QUERY_KEYS.GET_SIMILAR_SONGS, videoId],
     retry: false,

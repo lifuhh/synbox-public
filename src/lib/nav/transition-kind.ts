@@ -1,6 +1,6 @@
 // How one page change moves (app-router.tsx runs it, globals.css › html[data-nav] draws it):
-// - `cut`: in the installed app, tab to tab: the new page is there whole in the next frame, as a phone's own tabs
-//   change. A fade in would start from an empty screen
+// - `cut`: in the installed app, tab to tab, whichever page each is on: the new page is there whole in the next frame, as
+//   a phone's own tabs change. A fade in would start from an empty screen
 // - `swap`: in the installed app, the player to and from any page: the new page is there at once and fades in, live,
 //   over 150ms. Neither is a view transition: one freezes the screen while it pictures the page, and takes every tap
 //   until it is over
@@ -31,6 +31,7 @@ export const navKind = ({
   osAnimated,
   touch,
   installed,
+  tabChange,
   reducedMotion,
 }: {
   from: string
@@ -42,9 +43,11 @@ export const navKind = ({
   touch: boolean
   // The installed app on a phone, whose tabs sit in the bar at its foot
   installed: boolean
+  // The two pages belong to different tabs (page-tab.ts), so a page can be open in both
+  tabChange: boolean
   reducedMotion: boolean
 }): NavKind => {
-  if (from === to || replace || osAnimated) {
+  if ((from === to && !tabChange) || replace || osAnimated) {
     return 'none'
   }
   const fromPlayer = PLAYER.test(from)
@@ -56,7 +59,7 @@ export const navKind = ({
   if (installed && (fromPlayer || toPlayer)) {
     return 'swap'
   }
-  if (installed && isTabRoot(from) && isTabRoot(to)) {
+  if (installed && tabChange) {
     return 'cut'
   }
   if (fromPlayer || toPlayer || !touch || reducedMotion) {

@@ -20,6 +20,21 @@ export const rememberScroll = (...keys: string[]) => {
   }
 }
 
+const TAB_KEY = 'tab:'
+// A page's place in one tab. The address with it: a new search opens at its top
+export const tabPlace = (
+  tab: string,
+  { pathname, search }: { pathname: string; search: string }
+) => `${TAB_KEY}${tab} ${pathname}${search}`
+
+export const forgetTabScroll = () => {
+  for (const key of places.keys()) {
+    if (key.startsWith(TAB_KEY)) {
+      places.delete(key)
+    }
+  }
+}
+
 // How long a page gets to grow tall enough (its list loading) and is held at its place
 const RESTORE_WINDOW_MS = 1000
 const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown']
