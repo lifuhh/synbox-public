@@ -4,6 +4,7 @@
 //   .harness/verdicts/<tree>.json    what `check` stamps; the PR hook and the release read it
 //   .harness/bench/builds/<tree>/    production builds, one per source tree
 //   .harness/bench/runs/<run id>/    screenshots, traces and reports of a run
+//   .harness/bench/passes/           each audit's results by tree, for a later check to keep its passes (passes.ts)
 //   .harness/bench/fixtures/         recorded API responses, named by a hash of the request
 //   .harness/bench/trend-reference   the commit `trend` compares against
 //   .harness/queue.md                findings waiting for a person (trend results)

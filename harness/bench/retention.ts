@@ -33,6 +33,8 @@ export const pruneOlderThan = (
 export const pruneBenchStore = (repo: Repo, log: (m: string) => void) => {
   const runs = pruneOlderThan(storeDir(repo, 'bench', 'runs'), KEEP_DAYS)
   const builds = pruneOlderThan(storeDir(repo, 'bench', 'builds'), KEEP_DAYS)
+  // The audits' results (passes.ts), which stand for a day; what they were fed is touched only when it changes
+  pruneOlderThan(storeDir(repo, 'bench', 'passes'), KEEP_DAYS)
   if (runs + builds > 0) {
     log(
       `removed ${runs} run folder(s) and ${builds} build(s) older than ${KEEP_DAYS} days`
