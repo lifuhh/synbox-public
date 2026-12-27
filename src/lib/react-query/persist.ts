@@ -4,8 +4,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { createStore, del, get, set } from 'idb-keyval'
 
-import { shuffleArray } from '@/utils'
-
+import { freshOrder } from '../fresh-order'
+import type { HomeList } from '../fresh-order'
 import { shouldRefetch } from '../home-refresh'
 import { QUERY_KEYS } from './query-keys'
 
@@ -15,20 +15,20 @@ interface Rule {
   // Asked again when the app opens on a copy older than Home's refetch window (home-refresh.ts), whatever the
   // query's own staleTime: a launch has always shown the day's lists
   refetchOnLaunch?: true
-  // Its fetcher shuffles, so a kept copy is shuffled again on each launch
-  shuffled?: true
+  // Its fetcher shuffles, so a kept copy gets a new order on each launch
+  shuffled?: HomeList
 }
 
 // By the query key's first element. Everything here is the same for every visitor and holds no lyric text
 const PERSISTED = new Map<unknown, Rule>([
   [
     QUERY_KEYS.GET_LANDING_PAGE_PLAYLIST,
-    { keep: 1, refetchOnLaunch: true, shuffled: true },
+    { keep: 1, refetchOnLaunch: true, shuffled: 'recommendations' },
   ],
   [QUERY_KEYS.GET_CHARTS_PLAYLIST, { keep: 1, refetchOnLaunch: true }],
   [
     QUERY_KEYS.GET_GALLERY_SONGS,
-    { keep: 1, refetchOnLaunch: true, shuffled: true },
+    { keep: 1, refetchOnLaunch: true, shuffled: 'gallery' },
   ],
   // Everyone's listens on the cards, and the chart's own songs'
   [QUERY_KEYS.GET_LISTEN_COUNTS, { keep: 3 }],
@@ -61,8 +61,18 @@ const isSaved = (entry: unknown): entry is Saved =>
   'dataUpdatedAt' in entry &&
   typeof entry.dataUpdatedAt === 'number'
 
+const isSongs = (data: unknown): data is { videoId: string }[] =>
+  Array.isArray(data) &&
+  data.every(
+    (song: unknown) =>
+      typeof song === 'object' &&
+      song !== null &&
+      'videoId' in song &&
+      typeof song.videoId === 'string'
+  )
+
 // What may be written, and what may be read back: allowlisted keys only, nothing past its age or dated in the
-// future, a shuffled list only as a list, and each key's newest `keep`
+// future, a shuffled list only as a list of songs, and each key's newest `keep`
 export const keepable = (entries: readonly unknown[], now: number): Saved[] => {
   const kept = new Map<unknown, number>()
   return entries
@@ -75,7 +85,7 @@ export const keepable = (entries: readonly unknown[], now: number): Saved[] => {
         rule === undefined ||
         entry.dataUpdatedAt > now ||
         now - entry.dataUpdatedAt > MAX_AGE_MS ||
-        (rule.shuffled === true && !Array.isArray(entry.data)) ||
+        (rule.shuffled !== undefined && !isSongs(entry.data)) ||
         count >= rule.keep
       ) {
         return false
@@ -141,8 +151,8 @@ const restore = async (client: QueryClient, store: Store) => {
       if (rule !== undefined && cached < dataUpdatedAt) {
         client.setQueryData(
           queryKey,
-          rule.shuffled === true && isList(data)
-            ? shuffleArray([...data])
+          rule.shuffled !== undefined && isSongs(data)
+            ? freshOrder(rule.shuffled, data)
             : data,
           { updatedAt: dataUpdatedAt }
         )

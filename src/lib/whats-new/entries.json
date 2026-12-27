@@ -1,9 +1,10 @@
 [
   {
-    "id": "tabs-stay-put",
+    "id": "fresh-songs-on-home",
     "date": null,
-    "title": "Tabs Stay Put",
+    "title": "Fresh Songs on Home",
     "items": [
+      "Home opens on a different song each time, and starts with ones you haven’t seen lately",
       "In the installed app, each tab opens where you left it, your search and its results included",
       "Bug fixes and performance improvements"
     ]

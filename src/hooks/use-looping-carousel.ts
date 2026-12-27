@@ -632,6 +632,8 @@ export const useLoopingCarousel = (
         stepRef.current = null
         advanceRef.current = null
         carousel.stop()
+        // The next row stands on its first song and has not moved
+        setSettled(null)
       }
     }
     return track && count > 0 ? run(track) : undefined

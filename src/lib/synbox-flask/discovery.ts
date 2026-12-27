@@ -1,8 +1,8 @@
 /* oxlint-disable promise/prefer-await-to-then -- zod's .catch() sets a schema's fallback value; it is not a promise */
 import { z } from 'zod'
 
+import { freshOrder } from '@/lib/fresh-order'
 import type { GallerySong } from '@/lib/song-info'
-import { shuffleArray } from '@/utils'
 
 import { LOOKUP_ADDRESS } from './address'
 
@@ -122,7 +122,8 @@ export const getLibrarySongs = async (): Promise<LibraryListSong[]> => {
     )
   }
   const { songs } = gallerySongsSchema.parse(await response.json())
-  return shuffleArray(
+  return freshOrder(
+    'gallery',
     songs.map((song) => ({
       author: song.artist,
       karaoke: song.karaoke,

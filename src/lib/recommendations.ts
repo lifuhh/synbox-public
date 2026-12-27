@@ -4,7 +4,8 @@ import type {
   CurrentPlayingInfo,
   formattedYoutubeVideoItemForCarousel,
 } from '@/types'
-import { shuffleArray } from '@/utils'
+
+import { freshOrder } from './fresh-order'
 
 // The landing page's Recommendations, kept by the auth Worker (GET /api/recommendations) and edited on the
 // admin page
@@ -57,7 +58,8 @@ export const getLandingPagePlaylist = async (): Promise<
   formattedYoutubeVideoItemForCarousel[]
 > => {
   const songs = await fetchRecommendations()
-  return shuffleArray(
+  return freshOrder(
+    'recommendations',
     songs.map(({ author, thumbnailUrl, title, videoId }) => ({
       channel: author,
       thumbnailUrl,

@@ -8,6 +8,7 @@ import LoadError from '@/components/shared/load-error'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SongMenu } from '@/components/watch/song-menu'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { markShown } from '@/lib/fresh-order'
 import { observeEveryMove, observeShownRect } from '@/lib/near-view'
 import { PageShown } from '@/lib/page-shown'
 import { useGallerySongs } from '@/lib/react-query/queries-and-mutations'
@@ -167,6 +168,26 @@ const VirtualRows = ({
   useEffect(() => {
     virtualizer.measure()
   }, [virtualizer, rowHeight])
+
+  // The cards on screen once a scroll has stopped: the next order holds them back
+  const shown = use(PageShown)
+  const { isScrolling, range, scrollOffset, scrollRect } = virtualizer
+  const inView =
+    width > 0 &&
+    range !== null &&
+    !isScrolling &&
+    (scrollOffset ?? 0) + (scrollRect?.height ?? 0) > top + rowHeight / 2
+  const onScreen = inView
+    ? rows
+        .slice(range.startIndex, range.endIndex + 1)
+        .flatMap((row) => row.map((song) => song.videoId))
+        .join(' ')
+    : ''
+  useEffect(() => {
+    if (shown && onScreen !== '') {
+      markShown('gallery', onScreen.split(' '))
+    }
+  }, [shown, onScreen])
 
   const listVars: CssVars = {
     '--gallery-h': `${virtualizer.getTotalSize()}px`,
