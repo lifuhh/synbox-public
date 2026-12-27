@@ -13,6 +13,7 @@ const kind = (
     osAnimated: false,
     reducedMotion: false,
     replace: false,
+    tabChange: false,
     to,
     touch: true,
     ...over,
@@ -45,7 +46,14 @@ describe('navKind', () => {
 
   test('the installed app cuts between tabs, and swaps the player with any page, live', () => {
     const installed = { installed: true }
-    expect(kind('/', '/search', installed)).toBe('cut')
+    const tabChange = { installed: true, tabChange: true }
+    expect(kind('/', '/search', tabChange)).toBe('cut')
+    // A tab left on a page deeper in, and one page open in two tabs
+    expect(kind('/you', '/playlists/p1', tabChange)).toBe('cut')
+    expect(kind('/about', '/about', tabChange)).toBe('cut')
+    expect(kind('/library', '/', { ...tabChange, osAnimated: true })).toBe(
+      'none'
+    )
     expect(kind('/v/abc', '/', installed)).toBe('swap')
     expect(kind('/playlists/p1', '/v/abc', installed)).toBe('swap')
     expect(kind('/v/abc', '/v/def', installed)).toBe('none')

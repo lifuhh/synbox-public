@@ -407,8 +407,10 @@ const minimiseTo = (navigate: NavigateFunction) => {
   const idx = historyIdx()
   if (tab !== null && tab.idx < idx) {
     void navigate(tab.idx - idx)
+  } else if (tab === null) {
+    void navigate('/')
   } else {
-    void navigate(tab === null ? '/' : `${tab.path}${tab.search}`)
+    void navigate(tab.path + tab.search, { state: { tab: tab.tab } })
   }
 }
 

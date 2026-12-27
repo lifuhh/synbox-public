@@ -8,11 +8,11 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ComponentType, MouseEvent } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 
 import { requestPageRefresh } from '@/lib/home-refresh'
 import { resumeSongAtom } from '@/lib/listening/store'
-import { tabOf } from '@/lib/nav/page-tab'
+import { hasTabs, tabOf, tabPage } from '@/lib/nav/page-tab'
 import type { TabPath } from '@/lib/nav/page-tab'
 import { pageScroller } from '@/lib/page-scroller'
 import { applyWaitingUpdate, isInstalledPhone } from '@/lib/pwa'
@@ -56,10 +56,6 @@ const TABS: { to: TabPath; label: string; icon: LucideIcon }[] = [
   { icon: CircleUserRoundIcon, label: 'You', to: '/you' },
 ]
 
-// The player, a song's reader and the admin pages own the whole screen; every other page gets the tabs
-const TAB_PAGES =
-  /^\/(?:search|library|you|playlists(?:\/[^/]+)?|about|privacy|terms|whats-new)?$/u
-
 // Within this many pixels of the top counts as at the top (iOS reports a pull past the top as negative)
 const TOP_SLACK_PX = 2
 // The tabs whose page refreshes on a tap at its top (page-refresh.tsx)
@@ -77,7 +73,7 @@ export const TabNav = ({
 }: {
   tab: TabPath
   pathname?: string
-  onTabClick?: (event: MouseEvent<HTMLAnchorElement>, to: string) => void
+  onTabClick?: (event: MouseEvent<HTMLAnchorElement>, to: TabPath) => void
 }) => {
   const current = TABS.findIndex(({ to }) => to === tab)
   const pillVars: CssVars = { '--tab': current }
@@ -142,10 +138,12 @@ export const historyIdx = () => {
 // home indicator, with the mini player above them. The website (and the app on a computer) keeps the top bar.
 // While the page scrolls down the pill shrinks and drops its labels, and comes back on the way up (globals.css)
 const TabBar = () => {
-  const { key, pathname, search } = useLocation()
-  const tab = tabOf({ key, pathname })
+  const location = useLocation()
+  const { pathname, search } = location
+  const navigate = useNavigate()
+  const tab = tabOf(location)
   const [song] = useAtom(resumeSongAtom)
-  const shown = isInstalledPhone() && TAB_PAGES.test(pathname)
+  const shown = isInstalledPhone() && hasTabs(pathname)
   const resume = shown && song !== null
   const MiniBar = useMiniBar(isInstalledPhone() && song !== null)
   // The last tap on a tab whose page showed, for double taps
@@ -171,7 +169,14 @@ const TabBar = () => {
     return null
   }
 
-  const onTabClick = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
+  const onTabClick = (event: MouseEvent<HTMLAnchorElement>, to: TabPath) => {
+    // Another tab opens where it was left, looked up on the tap: signing out or a deleted playlist can change it
+    if (to !== tab) {
+      lastTap.current = null
+      event.preventDefault()
+      void navigate(tabPage(to), { state: { tab: to } })
+      return
+    }
     const now = event.timeStamp
     const previous = lastTap.current
     const current = pathname === to
