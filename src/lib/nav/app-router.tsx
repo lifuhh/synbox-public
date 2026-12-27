@@ -75,7 +75,9 @@ const kindOf = (from: Shown, to: Shown): NavKind => {
     to: to.location.pathname,
     touch,
   })
-  return kind === 'swap' || typeof document.startViewTransition === 'function'
+  return kind === 'cut' ||
+    kind === 'swap' ||
+    typeof document.startViewTransition === 'function'
     ? kind
     : 'none'
 }
@@ -100,7 +102,7 @@ history.push = (to, state) => {
 // done or failed, unless a later page change already took over
 let running: ViewTransition | null = null
 const moveTo = (
-  kind: Exclude<NavKind, 'none' | 'swap'>,
+  kind: Exclude<NavKind, 'none' | 'cut' | 'swap'>,
   commit: () => void
 ) => {
   const root = document.documentElement
@@ -122,7 +124,7 @@ const moveTo = (
   void settle()
 }
 
-// Tab to tab in the installed app: the new page at once, under a page-coloured veil that fades off it
+// The player to and from a page in the installed app: the new page at once, under a page-coloured veil that fades off it
 // (root-layout.tsx). One layer's opacity, so nothing of the page is drawn again for it, and taps go through
 const SWAP_MS = 150
 let veil: Animation | undefined
@@ -136,8 +138,16 @@ const swapTo = (commit: () => void) => {
   flushSync(commit)
 }
 
+// Tab to tab there: the new page, whole, in the next frame
+const cutTo = (commit: () => void) => {
+  // What an earlier change still draws over the page is done with
+  running?.skipTransition()
+  veil?.finish()
+  flushSync(commit)
+}
+
 // Settles once the veil is off the page last opened that way. Not part of navSettled: the bars wait on that one, and
-// a tab's come back at once
+// here they come back at once
 export const swapSettled = (): Promise<Animation> | undefined => veil?.finished
 
 // Resolves once the page change being drawn is over; null when none is. Its snapshots are pictures laid over the
@@ -191,7 +201,9 @@ const AppRouter = ({ children }: { children: ReactNode }) => {
         const commit = () => {
           setShown(asked.current)
         }
-        if (kind === 'swap') {
+        if (kind === 'cut') {
+          cutTo(commit)
+        } else if (kind === 'swap') {
           swapTo(commit)
         } else {
           moveTo(kind, commit)

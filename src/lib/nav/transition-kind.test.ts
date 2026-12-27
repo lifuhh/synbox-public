@@ -43,9 +43,9 @@ describe('navKind', () => {
     expect(kind('/privacy', '/terms')).toBe('fade')
   })
 
-  test('the installed app swaps tabs, and the player with any page, live', () => {
+  test('the installed app cuts between tabs, and swaps the player with any page, live', () => {
     const installed = { installed: true }
-    expect(kind('/', '/search', installed)).toBe('swap')
+    expect(kind('/', '/search', installed)).toBe('cut')
     expect(kind('/v/abc', '/', installed)).toBe('swap')
     expect(kind('/playlists/p1', '/v/abc', installed)).toBe('swap')
     expect(kind('/v/abc', '/v/def', installed)).toBe('none')

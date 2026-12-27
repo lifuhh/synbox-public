@@ -46,7 +46,7 @@ const RootLayout = ({ keptHome }: { keptHome?: ReactNode }) => (
         <Outlet />
         {keptHome !== undefined && <KeptHome>{keptHome}</KeptHome>}
       </section>
-      {/* Fades off the page as it opens in the installed app (app-router.tsx › swapTo): over all of it, under the bars */}
+      {/* Fades off a page opened from the player, and the player, in the installed app (app-router.tsx › swapTo): over all of it, under the bars */}
       <div
         aria-hidden='true'
         data-page-veil

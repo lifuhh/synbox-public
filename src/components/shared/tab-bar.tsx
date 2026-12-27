@@ -104,9 +104,12 @@ export const TabNav = ({
           hides it, and each tab fades its own fill instead */}
       <span
         aria-hidden
-        data-tab-pill={current === -1 ? 'off' : 'on'}
+        data-tab-pill
         style={pillVars}
-        className='rounded-full bg-glass-selected motion-reduce:hidden'
+        className={cn(
+          'absolute inset-0 rounded-full bg-glass-selected motion-reduce:hidden',
+          current === -1 && 'opacity-0'
+        )}
       />
       {TABS.map(({ to, label, icon: Icon }, index) => {
         const active = index === current
