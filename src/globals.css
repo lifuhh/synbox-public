@@ -2361,8 +2361,7 @@ html[data-installed] *::-webkit-scrollbar {
   [data-tab-pill] {
     grid-area: 1 / 1 / 2 / 2;
     translate: calc(var(--tab) * (100% + 0.25rem));
-    transition: var(--duration-indicator) var(--ease-out);
-    transition-property: translate, opacity;
+    transition: translate var(--duration-indicator) var(--ease-out);
   }
 
   [data-tab-nav] {

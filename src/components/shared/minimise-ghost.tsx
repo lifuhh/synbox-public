@@ -20,7 +20,7 @@ export const MinimiseGhost = () => {
       inert
       className={cn(DOCK, 'invisible')}>
       <MiniBarView song={song} button='pause' />
-      <TabNav pathname={returnTab()?.path ?? '/'} />
+      <TabNav tab={returnTab()?.tab ?? '/'} />
     </div>
   )
 }
