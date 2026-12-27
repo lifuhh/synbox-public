@@ -11,7 +11,8 @@
 //
 // A song can be in the row and in another of Home's lists, and that list may ask for its picture first: which list
 // is in first varies from load to load (2 of 10 on a desktop with the row's answer held back 400ms, 2026-12-26). So
-// `aheadOfLargest` leaves out the pictures another list shows too.
+// `aheadOfLargest` leaves out the pictures another list shows too, or has shown: the gallery draws rows under a page
+// that is still short, and drops them once the lists above it are in.
 //
 // Then the page is turned (on desktop, its window made smaller) and turned back: the row keeps its song.
 
@@ -73,7 +74,7 @@ const widthAfterLayout = () => {
   }
 }
 
-// In the page: the row's pictures by address, the one under its middle, and the other lists' pictures
+// In the page: the row's pictures by address, the one under its middle, and every picture another list has had
 const look = () => {
   const row = document.querySelector('[data-bench=carousel]')
   const view = row?.getBoundingClientRect()
@@ -98,24 +99,34 @@ const look = () => {
   })
   return {
     centred: centred?.src ?? null,
-    elsewhere: [...document.images]
-      .filter((image) => row?.contains(image) !== true)
-      .map((image) => image.src),
+    elsewhere: performance
+      .getEntriesByType('mark')
+      .filter(({ name }) => name.startsWith('elsewhere '))
+      .map(({ name }) => name.slice('elsewhere '.length)),
     marked: centred?.getAttribute('fetchpriority') === 'high',
     onScreen: onScreen.map((image) => image.src),
     row: covers.map((cover) => cover.src),
   }
 }
 
-// In the page, before its scripts: when the row's first card is there
-const watchRow = () => {
-  const watcher = new MutationObserver(() => {
-    if (document.querySelector('[data-bench=carousel-cover]') !== null) {
-      watcher.disconnect()
-      performance.mark('row')
+// In the page, before its scripts: marks when the row's first card is there, and each picture that comes in another list
+const watchLists = () => {
+  const seen = new WeakSet<HTMLImageElement>()
+  let row = false
+  new MutationObserver(() => {
+    for (const image of document.images) {
+      if (seen.has(image)) {
+        continue
+      }
+      seen.add(image)
+      if (image.closest('[data-bench=carousel]') === null) {
+        performance.mark(`elsewhere ${image.src}`)
+      } else if (!row) {
+        row = true
+        performance.mark('row')
+      }
     }
-  })
-  watcher.observe(document, { childList: true, subtree: true })
+  }).observe(document, { childList: true, subtree: true })
 }
 
 // How many of a turn and the turn back leave the row on another song
@@ -154,7 +165,7 @@ const visitOnce = async (origin: string, surface: Surface, early: boolean) => {
     await context.route(PICTURE, (route) => {
       asked.push(route.request().url())
     })
-    await page.addInitScript(watchRow)
+    await page.addInitScript(watchLists)
     if (early) {
       await page.addInitScript(widthAfterLayout)
     }
