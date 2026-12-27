@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { CancelledError, queryOptions, useQuery } from '@tanstack/react-query'
 import { adminClient, jwtClient } from 'better-auth/client/plugins'
 import { createAuthClient } from 'better-auth/react'
 import { getDefaultStore, useAtomValue } from 'jotai'
@@ -174,9 +174,17 @@ export const useSignedInId = () => {
 
 // Whose session it is, always asked anew (or taken from an ask already on its way): another tab may have signed in to
 // another account since the last answer. Throws while there is no answer. For what must never reach another account
-export const confirmedUserId = async () => {
-  const { user } = await queryClient.query({ ...ME_QUERY, staleTime: 0 })
-  return user?.id ?? null
+export const confirmedUserId = async (): Promise<string | null> => {
+  try {
+    const { user } = await queryClient.query({ ...ME_QUERY, staleTime: 0 })
+    return user?.id ?? null
+  } catch (error) {
+    // A newer ask replaced the one this joined (recheckAccount): the answer is the newer one's
+    if (error instanceof CancelledError && error.silent === true) {
+      return await confirmedUserId()
+    }
+    throw error
+  }
 }
 
 export const recheckAccount = async () => {

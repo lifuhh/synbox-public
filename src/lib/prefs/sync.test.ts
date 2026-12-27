@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
 
+import { confirmedUserId, recheckAccount } from '@/lib/auth'
 import type { Me } from '@/lib/auth'
 import { queryClient } from '@/lib/react-query/query-client'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
@@ -171,4 +172,26 @@ test('a session that became another account’s since the last check is sent not
 
   expect(sent).toEqual([])
   expect(kept('lyricsTheme')).toBe(null)
+})
+
+test('the sign-in check asked again while a sync waits on it: the sync goes on with the newer answer', async () => {
+  serve(me('mine'), {})
+  const answer = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/me') {
+      // oxlint-disable-next-line promise/avoid-new -- an answer that takes a while
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100)
+      })
+    }
+    return await answer(url, init)
+  })
+  await visit(me('mine'))
+  // The library asks first and the settings join it; then the app reports a new time zone and asks again
+  const waiting = Promise.all([confirmedUserId(), confirmedUserId()])
+  await act(async () => {
+    await recheckAccount()
+  })
+
+  expect(await waiting).toEqual(['mine', 'mine'])
 })
