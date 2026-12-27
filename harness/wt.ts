@@ -22,6 +22,8 @@ import { connect } from 'node:net'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { noteSession } from './in-flight'
+
 const STAGING = 'staging'
 const TYPES = ['feat', 'fix', 'chore', 'docs', 'perf']
 const FIRST_PORT = 5173
@@ -174,6 +176,7 @@ const start = (branch: string | undefined) => {
   if (flags.session !== undefined) {
     writeFileSync(path.join(gitDir(dir), 'agent-session'), `${flags.session}\n`)
   }
+  noteSession(dir)
   run('bun', ['install'], dir, true)
   run('bun', ['install'], path.join(dir, 'worker'), true)
   console.log(dir)
