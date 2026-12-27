@@ -20,10 +20,13 @@ import type { Page } from 'playwright'
 import { open } from '../engines/browser'
 import type { BenchContext, Sample, Surface } from '../types'
 
-const LIMIT_MS = 60_000
+const LIMIT_MS = 90_000
 const ROW_MS = 20_000
 // The row's place and its first requests have settled within this, and it has not moved on by itself yet (6 s)
 const SETTLED_MS = 1500
+// Looked at later than this after its first card, the row may have moved on: the page is opened again, OPENINGS at most
+const STILL_MS = 5500
+const OPENINGS = 4
 // A turn is drawn, and the row put on its song again, within this
 const TURNED_MS = 400
 // A window the row lays out smaller in, where a page has no other way up
@@ -104,6 +107,17 @@ const look = () => {
   }
 }
 
+// In the page, before its scripts: when the row's first card is there
+const watchRow = () => {
+  const watcher = new MutationObserver(() => {
+    if (document.querySelector('[data-bench=carousel-cover]') !== null) {
+      watcher.disconnect()
+      performance.mark('row')
+    }
+  })
+  watcher.observe(document, { childList: true, subtree: true })
+}
+
 // How many of a turn and the turn back leave the row on another song
 const turnsAway = async (page: Page, surface: Surface) => {
   const upright = page.viewportSize()
@@ -129,7 +143,8 @@ const turnsAway = async (page: Page, surface: Surface) => {
   return away
 }
 
-const visit = async (origin: string, surface: Surface, early: boolean) => {
+// Null where the machine looked too late to say (STILL_MS)
+const visitOnce = async (origin: string, surface: Surface, early: boolean) => {
   // A route never sees what a service worker fetches
   const { context, page, close } = await open(surface, {
     serviceWorkers: 'block',
@@ -139,6 +154,7 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     await context.route(PICTURE, (route) => {
       asked.push(route.request().url())
     })
+    await page.addInitScript(watchRow)
     if (early) {
       await page.addInitScript(widthAfterLayout)
     }
@@ -152,6 +168,14 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     const beside = [...asked]
     const { centred, elsewhere, marked, onScreen, row } =
       await page.evaluate(look)
+    const since = await page.evaluate(
+      () =>
+        performance.now() -
+        (performance.getEntriesByName('row')[0]?.startTime ?? 0)
+    )
+    if (since > STILL_MS) {
+      return null
+    }
     if (centred === null) {
       throw new Error('no sample: no recommendation under the row’s middle')
     }
@@ -171,6 +195,19 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
   } finally {
     await close()
   }
+}
+
+const visit = async (origin: string, surface: Surface, early: boolean) => {
+  for (let opening = 0; opening < OPENINGS; opening += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one opening after the other
+    const seen = await visitOnce(origin, surface, early)
+    if (seen !== null) {
+      return seen
+    }
+  }
+  throw new Error(
+    `machine stalled: the row was looked at over ${STILL_MS}ms after it came, on all ${OPENINGS} openings`
+  )
 }
 
 const run = async (origin: string, surface: Surface): Promise<Sample> => {
