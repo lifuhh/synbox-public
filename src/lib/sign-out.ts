@@ -21,8 +21,9 @@ const sendChanges = async () => {
   return prefsSent === true && store.get(libraryOutboxAtom).length === 0
 }
 
+let refusal: ReturnType<typeof toast> | null = null
 const refuse = (title: string, description: string) => {
-  toast({ description, title, variant: 'destructive' })
+  refusal = toast({ description, title, variant: 'destructive' })
 }
 
 const leave = async () => {
@@ -53,6 +54,8 @@ export const signOut = async () => {
     return
   }
   leaving = true
+  // What the last press said no longer holds
+  refusal?.dismiss()
   try {
     await leave()
   } finally {
