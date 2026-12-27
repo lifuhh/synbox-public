@@ -1,6 +1,9 @@
 import { createJSONStorage } from 'jotai/utils'
 import { z } from 'zod'
 
+import { seenAccount } from '@/lib/account-state'
+import { accountNow } from '@/lib/auth'
+
 import type { LocalPref } from './model'
 import { isSyncedKey } from './model'
 
@@ -27,6 +30,53 @@ const writeTimes = (times: Record<string, number>) => {
   }
 }
 
+// The account whose settings this device last synced with, kept after its session ends: signing back in to it keeps
+// what changed here meanwhile, and another account signing in drops what is that one's (claimPrefs)
+const OWNER_KEY = 'prefsOwner'
+// The settings changed here since then by anyone else: nobody signed in, or the next account
+const OTHERS_KEY = 'prefsChangedByOthers'
+const othersSchema = z.array(z.string())
+
+export const prefsOwner = () => {
+  try {
+    return localStorage.getItem(OWNER_KEY)
+  } catch {
+    return null
+  }
+}
+
+const readOthers = (): string[] => {
+  try {
+    const parsed = othersSchema.safeParse(
+      JSON.parse(localStorage.getItem(OTHERS_KEY) ?? '[]')
+    )
+    return parsed.success ? parsed.data : []
+  } catch {
+    return []
+  }
+}
+
+const writeOthers = (keys: string[]) => {
+  try {
+    localStorage.setItem(OTHERS_KEY, JSON.stringify(keys))
+  } catch {
+    // Storage full or blocked: the change counts as the owner's, and is never sent to another account
+  }
+}
+
+// Notes whether the owner made this change. An account known only by its cookie counts as the owner: a wrong guess
+// then keeps a setting from the next account rather than hand it over
+const noteWhoChanged = (key: string) => {
+  const owner = prefsOwner()
+  if (owner === null) {
+    return
+  }
+  const seen = seenAccount(accountNow())
+  const byOwner = seen.state === 'user' && (seen.me?.user.id ?? owner) === owner
+  const others = readOthers().filter((other) => other !== key)
+  writeOthers(byOwner ? others : [...others, key])
+}
+
 export const forgetPrefTimes = () => {
   writeTimes({})
 }
@@ -46,6 +96,7 @@ export const touchPref = (key: string) => {
     return
   }
   writeTimes({ ...readTimes(), [key]: Date.now() })
+  noteWhoChanged(key)
   onLocalChange?.()
 }
 
@@ -121,19 +172,50 @@ export const localPrefs = (): Record<string, LocalPref> => {
   )
 }
 
-// Writes the account's newer value on this device, under the account's time, and tells any atom over it
+// Writes a value on this device (null: its default) and tells any atom over it
+const writePref = (key: string, value: unknown) => {
+  if (value === null) {
+    localStorage.removeItem(key)
+  } else {
+    localStorage.setItem(key, JSON.stringify(value))
+  }
+  for (const listener of listeners.get(key) ?? []) {
+    listener(value === null ? undefined : value)
+  }
+}
+
+// Writes the account's newer value on this device, under the account's time
 export const applyAccountPref = (key: string, value: unknown, at: number) => {
   try {
-    if (value === null) {
-      localStorage.removeItem(key)
-    } else {
-      localStorage.setItem(key, JSON.stringify(value))
-    }
+    writePref(key, value)
   } catch {
     return
   }
   writeTimes({ ...readTimes(), [key]: at })
-  for (const listener of listeners.get(key) ?? []) {
-    listener(value === null ? undefined : value)
+}
+
+// The settings on this device become `userId`'s. Of another account's, only what someone else changed since stays; the
+// rest goes back to its default, so nothing of one account reaches another
+export const claimPrefs = (userId: string, reload: (key: string) => void) => {
+  const owner = prefsOwner()
+  try {
+    if (owner !== null && owner !== userId) {
+      const others = new Set(readOthers())
+      const theirs = Object.keys(localPrefs()).filter((key) => !others.has(key))
+      // The times too: a time with no value would still be sent, as a setting put back to its default
+      writeTimes(
+        Object.fromEntries(
+          Object.entries(readTimes()).filter(([key]) => others.has(key))
+        )
+      )
+      for (const key of theirs) {
+        writePref(key, null)
+        reload(key)
+      }
+    }
+    localStorage.removeItem(OTHERS_KEY)
+    localStorage.setItem(OWNER_KEY, userId)
+  } catch {
+    // Storage blocked: nothing on this device to keep in step
   }
 }
