@@ -54,6 +54,22 @@ const px = (value: string) => Number(value.replace('px', ''))
 
 const drawn = (el: Element) => el.getClientRects().length > 0
 
+// Where elements stand at one moment. Safari (iOS 26 and 27) runs a CSS transition on between two reads in one script,
+// a millisecond at a time, so a part read after its sliding bar was measured up to 0.6px off and flew that far out of
+// place. Read again until nothing has moved in between; other browsers hold the clock still, and the first pair agrees
+const atOnce = (...els: Element[]): DOMRect[] => {
+  const read = () => els.map((el) => el.getBoundingClientRect())
+  let rects = read()
+  for (let again = 0; again < 5; again += 1) {
+    const last = rects
+    rects = read()
+    if (rects.every(({ top }, n) => top === last[n].top)) {
+      break
+    }
+  }
+  return rects
+}
+
 type Part = HTMLElement | SVGElement
 
 // A still copy of an element: no ids or hooks, and nothing in it transitions or animates, so each frame shows exactly
@@ -118,7 +134,7 @@ const wordsWidth = (input: HTMLInputElement, style: CSSStyleDeclaration) => {
   ).width
 }
 
-const wordsOf = (shell: HTMLElement, box: DOMRect): Words | null => {
+const wordsOf = (shell: HTMLElement): Words | null => {
   const face = shell.closest<HTMLElement>('[data-dock-face]') ?? shell
   const input =
     shell instanceof HTMLInputElement ? shell : face.querySelector('input')
@@ -126,7 +142,7 @@ const wordsOf = (shell: HTMLElement, box: DOMRect): Words | null => {
     return null
   }
   const style = getComputedStyle(input)
-  const at = input.getBoundingClientRect()
+  const [box, at] = atOnce(shell, input)
   const room =
     input.clientWidth - px(style.paddingLeft) - px(style.paddingRight)
   const el = still(input, room, at.height)
@@ -162,8 +178,12 @@ interface Pinned {
   of: number
 }
 
-const pinned = (part: Part, box: DOMRect, edge: 'left' | 'right'): Pinned => {
-  const at = part.getBoundingClientRect()
+const pinned = (
+  part: Part,
+  shell: HTMLElement,
+  edge: 'left' | 'right'
+): Pinned => {
+  const [box, at] = atOnce(shell, part)
   const el = still(part, at.width, at.height)
   el.style.transformOrigin = edge === 'left' ? '0 50%' : '100% 50%'
   return {
@@ -204,16 +224,14 @@ interface Flight {
 }
 
 const flightOf = (field: HTMLElement, shell: HTMLElement): Flight => {
-  const from = field.getBoundingClientRect()
-  const to = shell.getBoundingClientRect()
   const icon = iconOf(shell)
   const action = actionOf(field)
   return {
-    bar: wordsOf(shell, to),
-    barH: to.height,
-    icon: icon === null ? null : pinned(icon, to, 'left'),
-    page: wordsOf(field, from),
-    pill: action === null ? null : pinned(action, from, 'right'),
+    bar: wordsOf(shell),
+    barH: shell.getBoundingClientRect().height,
+    icon: icon === null ? null : pinned(icon, shell, 'left'),
+    page: wordsOf(field),
+    pill: action === null ? null : pinned(action, field, 'right'),
     shell,
   }
 }
@@ -354,10 +372,12 @@ const dock = (
       return
     }
     at = mix(leg.from, leg.goal, p)
-    const origin = header.getBoundingClientRect()
-    const land = boxOf(
-      (leg.goal === 1 ? flight.shell : field).getBoundingClientRect()
-    )
+    const goal = leg.goal === 1 ? flight.shell : field
+    const [origin, landing, left] = atOnce(header, goal, leg.leaving ?? goal)
+    if (p === 0 && leg.leaving !== null) {
+      leg.depart = boxOf(left)
+    }
+    const land = boxOf(landing)
     const { depart } = leg
     const box: Box = {
       bottom: mix(depart.bottom, land.bottom, p),
@@ -475,12 +495,7 @@ const dock = (
           settle()
           return
         }
-        if (leg.start === null) {
-          leg.start = now
-          if (leg.leaving !== null) {
-            leg.depart = boxOf(leg.leaving.getBoundingClientRect())
-          }
-        }
+        leg.start ??= now
         // A frame moves the flight on by the time since the last, at most one 60Hz frame's worth: the ease-out's
         // first frames cover the most ground, and a late or jittery frame (WebKit's frame times wander) would
         // otherwise snap the pill's fade and the text's slide forward in one step
