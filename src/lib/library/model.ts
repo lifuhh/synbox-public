@@ -117,6 +117,29 @@ export const libraryOps = (library: Library, now: number): LibraryOp[] => [
   })),
 ]
 
+// The unsent changes with one more. A signed-out session can queue plays for months, so a play takes the place of the
+// song's earlier one, and only as many are kept as the history holds: the account would drop the rest on arrival.
+// Changes to bookmarks and playlists all stay
+export const queueOp = (
+  outbox: readonly LibraryOp[],
+  op: LibraryOp
+): LibraryOp[] => {
+  if (op.kind !== 'play') {
+    return [...outbox, op]
+  }
+  const queued = [
+    ...outbox.filter(
+      (earlier) =>
+        earlier.kind !== 'play' || earlier.song.videoId !== op.song.videoId
+    ),
+    op,
+  ]
+  const dropped = new Set(
+    queued.filter(({ kind }) => kind === 'play').slice(0, -HISTORY_LIMIT)
+  )
+  return queued.filter((earlier) => !dropped.has(earlier))
+}
+
 // The library on this device, whose it is (null: a guest's) and its changes not yet sent to that account
 export interface DeviceLibrary {
   owner: string | null

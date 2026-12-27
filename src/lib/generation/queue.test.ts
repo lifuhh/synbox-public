@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test'
 
 import type { Job, JobStatus } from './queue'
-import { applyCommand, decodeJobs, encodeJobs } from './queue'
+import { applyCommand, decodeJobs, encodeJobs, FINISHED_LIMIT } from './queue'
 
 const HOUR = 60 * 60_000
 const NOW = 100 * HOUR
@@ -113,4 +113,20 @@ test('Dismiss All clears finished and failed songs and keeps the ones still goin
   expect(kept.map(({ id }) => id)).toEqual(['b', 'd'])
   // Nothing left to clear: the same list back, so no tab saves or re-renders for it
   expect(applyCommand(kept, { type: 'dismiss-all' })).toBe(kept)
+})
+
+test('a new song pushes out the oldest finished one past the limit, never one still going', () => {
+  const running = job('run', 'v-run', { kind: 'running', phase: 'transcribe' })
+  const finished = Array.from({ length: FINISHED_LIMIT + 1 }, (_, index) =>
+    job(`d${index}`, `v${index}`, done(200 - index))
+  )
+  const added = job('new', 'v-new', { kind: 'waiting' })
+  const ids = applyCommand([running, ...finished], {
+    job: added,
+    replaces: null,
+    type: 'add',
+  }).map(({ id }) => id)
+  expect(ids).toHaveLength(FINISHED_LIMIT + 2)
+  expect(ids.slice(0, 2)).toEqual(['run', 'd1'])
+  expect(ids.at(-1)).toBe('new')
 })

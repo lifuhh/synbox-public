@@ -1,7 +1,14 @@
 import { expect, test } from 'vite-plus/test'
 
 import type { Library, LibraryOp } from './model'
-import { applyOp, claimLibrary, emptyLibrary, libraryOps } from './model'
+import {
+  applyOp,
+  claimLibrary,
+  emptyLibrary,
+  HISTORY_LIMIT,
+  libraryOps,
+  queueOp,
+} from './model'
 
 const song = (videoId: string) => ({
   author: 'a',
@@ -56,6 +63,35 @@ test("a guest's library replayed as ops rebuilds the same library", () => {
     rebuilt = applyOp(rebuilt, op)
   }
   expect(rebuilt).toEqual(guest)
+})
+
+test('unsent plays stop at what the history holds, and never push out a bookmark', () => {
+  const plays = Array.from(
+    { length: HISTORY_LIMIT + 50 },
+    (_, index): LibraryOp => ({
+      at: index + 1,
+      kind: 'play',
+      song: song(`s${index}`),
+    })
+  )
+  const ops: LibraryOp[] = [
+    { at: 1, kind: 'bookmark', saved: true, song: song('b') },
+    ...plays,
+    { at: 1000, kind: 'play', song: song('s60') },
+  ]
+  let outbox: LibraryOp[] = []
+  let everything = emptyLibrary
+  for (const op of ops) {
+    outbox = queueOp(outbox, op)
+    everything = applyOp(everything, op)
+  }
+  expect(outbox).toHaveLength(HISTORY_LIMIT + 1)
+  // The account ends up as if every change had been sent
+  let account = emptyLibrary
+  for (const op of outbox) {
+    account = applyOp(account, op)
+  }
+  expect(account).toEqual(everything)
 })
 
 test("signing in keeps the account's library, merges a guest's and drops another account's", () => {
