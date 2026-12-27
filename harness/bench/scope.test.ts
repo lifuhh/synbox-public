@@ -60,8 +60,12 @@ const repo: Repo = {
   top,
   tree: 'tree',
 }
-const select = (files: string[], exports?: Map<string, Set<string> | 'all'>) =>
-  selectBenches(repo, BENCHES, {
+const select = (
+  files: string[],
+  exports?: Map<string, Set<string> | 'all'>,
+  benches = BENCHES
+) =>
+  selectBenches(repo, benches, {
     audited: audited(),
     changed: { base: 'base', exports, files },
     full: false,
@@ -153,6 +157,30 @@ describe('scope', () => {
     expect(
       select(['harness/bench/probes/layout.ts']).run.has('lyric-dock-web')
     ).toBe(true)
+  })
+
+  test('an audit that observes a module not there always runs, the others stay scoped; a missing probe runs everything', () => {
+    const early = 'src/lib/not-there-yet.ts'
+    const benches = [
+      ...BENCHES,
+      bench('early-web', ['/'], 'layout', [early, TOP_BAR]),
+    ]
+    const page = select(
+      ['src/_root/pages/privacy-page.tsx'],
+      undefined,
+      benches
+    )
+    expect(ran(page)).toEqual(['early-web', 'layout-privacy-web', 'size'])
+    expect(page.run.get('early-web')).toBe(
+      `observes ${early}, which is not there, so it always runs`
+    )
+
+    const gone = select(['harness/bench/probes/layout.ts'], undefined, [
+      ...BENCHES,
+      bench('gone-web', ['/'], 'gone'),
+    ])
+    expect(gone.run.size).toBe(BENCHES.length + 1)
+    expect(gone.why[0]).toMatch(/probe harness\/bench\/probes\/gone\.ts/u)
   })
 
   test('docs alone run nothing but what always runs', () => {
