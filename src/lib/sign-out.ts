@@ -35,6 +35,8 @@ const tellUnstarted = (count: number) => {
     toast({
       description:
         count === 1 ? 'Sign in and add it again' : 'Sign in and add them again',
+      // Until it is closed: nothing else says they are gone
+      duration: Infinity,
       title:
         count === 1 ? '1 Song Didn’t Start' : `${count} Songs Didn’t Start`,
     })
