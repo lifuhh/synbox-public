@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 // How often an open menu is looked at while the mouse is away from the player, so the UI goes the moment it closes
 const MENU_POLL_MS = 100
 
+// A layout change is animating: Theater Mode, or the zoom into full screen (a view transition)
+const layoutMoving = () =>
+  document.documentElement.matches('[data-transition], [data-theater-move]')
+
 const onWatchPage = () => 'watch' in document.documentElement.dataset
 
 // A finger on the picture or the lyrics is the stage's own tap, which use-stage-taps decides once it lifts: a single
@@ -36,16 +40,16 @@ const chromeBusy = (
   )
 }
 
-// Idle `ms` after the last pointer or key input, and not while the UI is busy. The player is the window while the
-// stage is the whole screen, and the stage alone on the watch page: there the top bar, the Lyrics Style panel and
-// the rest of the page are away from it, even where they lie over the video, and their menus and hover hold
-// nothing. Any pointer in the player counts as input; on the watch page one elsewhere doesn't, so scrolling the
-// page under it doesn't bring up its controls. A mouse leaving the player idles it at once and marks it
-// `outside`, as on YouTube: the controls fade the moment the mouse goes, playing or paused, unless one of their
-// menus is open (then they go the moment it closes). A mouse moving on the page away from the player counts as
-// leaving it too: one that never crossed it (the page opened under a mouse resting elsewhere) sends no leave.
-// Keyboard focus in the controls holds them only when Tab put it there: a click focuses the button it lands on,
-// and a key pressed after it (Space, an arrow) makes that button :focus-visible, which held the UI for good
+// Idle `ms` after the last pointer or key input, and not while the UI is busy or a layout change animates. The
+// player is the window while the stage is the whole screen, and the stage alone on the watch page: there the top
+// bar, the Lyrics Style panel and the rest of the page are away from it, even where they lie over the video, and
+// their menus and hover hold nothing. Any pointer in the player counts as input; on the watch page one elsewhere
+// doesn't, so scrolling the page under it doesn't bring up its controls. A mouse leaving the player idles it at once
+// and marks it `outside`, as on YouTube: the controls fade the moment the mouse goes, playing or paused, unless one
+// of their menus is open (then they go the moment it closes). A mouse moving on the page away from the player counts
+// as leaving it too: one that never crossed it (the page opened under a mouse resting elsewhere) sends no leave.
+// Keyboard focus in the controls holds them only when Tab put it there: a click focuses the button it lands on, and
+// a key pressed after it (Space, an arrow) makes that button :focus-visible, which held the UI for good
 export const useIdle = (
   ms: number,
   stageRef: RefObject<HTMLElement | null>
@@ -74,7 +78,9 @@ export const useIdle = (
     setDismissed(false)
     clearTimeout(timerRef.current)
     const check = () => {
-      if (busy(true)) {
+      // A transition slower than the idle time (a busy phone or computer) holds the controls too: its snapshot draws
+      // them at full strength however far they have faded, so they would go in one frame as it ends
+      if (busy(true) || layoutMoving()) {
         timerRef.current = setTimeout(check, ms)
       } else {
         setIdle(true)
@@ -99,15 +105,10 @@ export const useIdle = (
       )
     }
     const leave = (event: PointerEvent) => {
-      // While a layout change animates (a view transition: Theater Mode, the zoom into full screen) the browser
-      // points the mouse at the page's root, so it reads as leaving the player: the controls drawn in the
-      // snapshots would end the transition hidden, in one frame. The mouse hasn't moved; the next move decides
-      if (
-        event.pointerType !== 'mouse' ||
-        document.documentElement.matches(
-          '[data-transition], [data-theater-move]'
-        )
-      ) {
+      // While a layout change animates the browser points the mouse at the page's root, so it reads as leaving the
+      // player: the controls drawn in the snapshots would end the transition hidden, in one frame. The mouse hasn't
+      // moved; the next move decides
+      if (event.pointerType !== 'mouse' || layoutMoving()) {
         return
       }
       outsideRef.current = true
