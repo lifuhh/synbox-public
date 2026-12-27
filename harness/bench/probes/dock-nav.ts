@@ -9,6 +9,9 @@
 // - movesInChange: the live bar's width changes between the tap and the end of the page change.
 // - turnsBack: after the change, the width goes the other way at any frame (it only grows, or stays).
 // - endsSmall: it isn't full size at the end of the recording.
+// - pillJumps: the selected tab's pill doesn't slide to the tab tapped. It isn't there, isn't seen on the way
+//   (PILL_FRAMES at least), turns back, or doesn't end on its tab. Its place is read against the bar, as at full size,
+//   so the bar's own zoom isn't taken for it.
 //
 // Then the tabs themselves, Home scrolled, three times You and back:
 // - lostTaps: You, then Home QUICK_TAP_MS later, as a finger does it (raw touches: Playwright's own tap waits until
@@ -41,7 +44,11 @@ import type { BenchContext, Sample } from '../types'
 import { pageAt } from './layout'
 
 const NOISE_PX = 0.5
+/** WebKit rounds a tab's box to half a pixel and the pill's to a third */
+const PILL_LANDING_PX = 1
 const RECORD_MS = 1200
+/** Places the pill is seen at between two tabs: a cross-fade has none, and a slide under load keeps a few of its 14 */
+const PILL_FRAMES = 2
 const LIMIT_MS = 90_000
 /** Smaller than this share of its full width counts as small (globals.css › --tab-compact is 0.78) */
 const SMALL = 0.9
@@ -56,6 +63,7 @@ export const DOCK_NAV_FINDINGS = [
   'movesInChange',
   'turnsBack',
   'endsSmall',
+  'pillJumps',
   'lostTaps',
   'lostPlaces',
   'wrongPage',
@@ -72,6 +80,39 @@ export interface DockFrame {
   changing: boolean
   /** The live tab bar's drawn width */
   width: number
+  /** The left edges of the selected tab's pill and of the tab itself, as shares of the bar; null when not there */
+  pill: number | null
+  tab: number | null
+}
+
+/** What is wrong with the pill's way in one recorded page change, or null; `full` is the bar's width at rest */
+const judgePill = (frames: DockFrame[], full: number): string | null => {
+  const end = frames.at(-1)?.tab
+  const places = frames.flatMap((f) => (f.pill === null ? [] : [f.pill * full]))
+  if (places.length === 0 || end === undefined || end === null) {
+    return 'no pill, or no selected tab'
+  }
+  const [from] = places
+  const to = end * full
+  const way = Math.sign(to - from)
+  const last = places.at(-1) ?? from
+  if (Math.abs(last - to) > PILL_LANDING_PX) {
+    return `ends at ${last.toFixed(1)}px, its tab at ${to.toFixed(1)}px`
+  }
+  const back = places.findIndex(
+    (x, i) => i > 0 && (x - places[i - 1]) * way < -NOISE_PX
+  )
+  if (back !== -1) {
+    return `turns back, ${places[back - 1].toFixed(1)} → ${places[back].toFixed(1)}px`
+  }
+  const between = new Set(
+    places.filter(
+      (x) => Math.abs(x - from) > NOISE_PX && Math.abs(x - last) > NOISE_PX
+    )
+  ).size
+  return Math.abs(to - from) > PILL_LANDING_PX && between < PILL_FRAMES
+    ? `seen at ${between} places between ${from.toFixed(1)} and ${to.toFixed(1)}px`
+    : null
 }
 
 /** One recorded page change against the rules above; `full` is the bar's width at rest */
@@ -108,6 +149,10 @@ export const judgeDock = (
       rule: 'endsSmall',
     })
   }
+  const pill = judgePill(frames, full)
+  if (pill !== null) {
+    broken.push({ note: pill, rule: 'pillJumps' })
+  }
   return broken
 }
 
@@ -130,10 +175,21 @@ const record = async (
           const t = performance.now() - start
           const bar = document.querySelector('[data-tab-nav]')
           if (bar !== null) {
+            const box = bar.getBoundingClientRect()
+            const [pill, tab] = ['[data-tab-pill]', '[aria-current]'].map(
+              (part) => {
+                const el = bar.querySelector(part)
+                return el === null
+                  ? null
+                  : (el.getBoundingClientRect().left - box.left) / box.width
+              }
+            )
             frames.push({
               changing: document.documentElement.dataset.nav !== undefined,
+              pill,
               t,
-              width: bar.getBoundingClientRect().width,
+              tab,
+              width: box.width,
             })
           }
           if (t < ms) {
