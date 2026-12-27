@@ -18,6 +18,7 @@
 
 import type { Page } from 'playwright'
 
+import type { OfflineSong } from '../../../src/lib/offline/song'
 import { open } from '../engines/browser'
 import type { View } from '../engines/browser'
 import type { BenchContext, Sample } from '../types'
@@ -52,6 +53,18 @@ const OTHER_ACCOUNT = {
 
 /** A song of the deleted account's, whose id is in every store that holds one */
 const GONE = { ...SAVED, title: 'Bench Gone Song', videoId: 'benchGone01' }
+/** The same song saved for offline. Whole, as the Library page reads all of it when it opens before the clearing:
+ *  without lines the page broke down there, and nothing was cleared */
+const GONE_OFFLINE = {
+  ...GONE,
+  generatedAt: 1,
+  lines: [],
+  thumbnail: null,
+  timingPending: false,
+  titleRomaji: '',
+  updatedAt: 1,
+  version: 4,
+} satisfies OfflineSong
 /** What the account left in each store that lasts between visits, beside what `device` puts there */
 const LEFT = {
   laterStoreNobodyNamed: GONE,
@@ -383,7 +396,7 @@ const fill = async (
     {
       left: LEFT,
       leftInTab: LEFT_IN_TAB,
-      song: GONE,
+      song: GONE_OFFLINE,
       volume: DEVICES_VOLUME,
     }
   )
