@@ -13,6 +13,11 @@
 //   (PILL_FRAMES at least), turns back, or doesn't end on its tab. Its place is read against the bar, as at full size,
 //   so the bar's own zoom isn't taken for it.
 //
+// Before them, each tab opened for the first time, its code already here, and Home again:
+// - blankTabs: on some frame after the tab's page took over, its content isn't there whole: a placeholder in its place,
+//   or less than WHOLE of what it shows at rest (its text's and pictures' opacity, summed), whatever lies over it
+//   counted. Once per tab.
+//
 // Then the tabs themselves, Home scrolled, three times You and back:
 // - lostTaps: You, then Home QUICK_TAP_MS later, as a finger does it (raw touches: Playwright's own tap waits until
 //   the page would take one, which hid that a view transition took none), doesn't end on Home.
@@ -50,6 +55,8 @@ const RECORD_MS = 1200
 /** Places the pill is seen at between two tabs: a cross-fade has none, and a slide under load keeps a few of its 14 */
 const PILL_FRAMES = 2
 const LIMIT_MS = 90_000
+/** A page's content counts as there from this opacity on */
+const WHOLE = 0.95
 /** Smaller than this share of its full width counts as small (globals.css › --tab-compact is 0.78) */
 const SMALL = 0.9
 const SCROLL_STEPS = 10
@@ -64,13 +71,14 @@ export const DOCK_NAV_FINDINGS = [
   'turnsBack',
   'endsSmall',
   'pillJumps',
+  'blankTabs',
   'lostTaps',
   'lostPlaces',
   'wrongPage',
 ] as const
 type DockRule = Exclude<
   (typeof DOCK_NAV_FINDINGS)[number],
-  'lostTaps' | 'lostPlaces' | 'wrongPage'
+  'blankTabs' | 'lostTaps' | 'lostPlaces' | 'wrongPage'
 >
 
 export interface DockFrame {
@@ -252,6 +260,88 @@ const touchTab = async (page: Page, to: string) => {
     throw new Error(`no tab for ${to} on ${page.url()}`)
   }
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+/** The tabs' pages are downloaded, as they are a few seconds into any visit */
+const pagesHere = async (page: Page) => {
+  await page.waitForFunction(
+    (names) => {
+      const urls = performance.getEntriesByType('resource').map((e) => e.name)
+      return names.every((name) => urls.some((url) => url.includes(name)))
+    },
+    ['search-page', 'library-page', 'you-page'],
+    { polling: 100, timeout: 30_000 }
+  )
+  await page.waitForTimeout(500)
+}
+
+/** What was missing of a tab's page on the worst frame of its first 400ms, or null: see blankTabs */
+const blankOf = async (page: Page, to: string): Promise<string | null> => {
+  const worst = page.evaluate(
+    async ({ path: target, whole }) =>
+      // oxlint-disable-next-line promise/avoid-new -- settles when the watch ends
+      await new Promise<string | null>((resolve) => {
+        // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside it is there
+        const opacityOf = (el: Element | null) => {
+          let o = 1
+          for (let at = el; at !== null; at = at.parentElement) {
+            o *= Number(getComputedStyle(at).opacity)
+          }
+          return o
+        }
+        let since = 0
+        const frames: { at: number; seen: number; placeholder: boolean }[] = []
+        const tick = () => {
+          const now = performance.now()
+          if (location.pathname === target) {
+            since ||= now
+            const veil = document.querySelector('[data-page-veil]')
+            const through = veil === null ? 1 : 1 - opacityOf(veil)
+            const drawn = [
+              ...document.querySelectorAll(
+                '[data-page-content] :is(h2, h3, p, span, a, button, input, img)'
+              ),
+            ].filter((el) => {
+              const box = el.getBoundingClientRect()
+              return (
+                box.width >= 8 &&
+                box.height >= 8 &&
+                box.bottom > 0 &&
+                box.top < innerHeight &&
+                el.childElementCount === 0
+              )
+            })
+            const placeholder =
+              document.querySelector('[data-route-skeleton]') !== null
+            frames.push({
+              at: now - since,
+              placeholder,
+              seen: placeholder
+                ? 0
+                : through * drawn.reduce((sum, el) => sum + opacityOf(el), 0),
+            })
+          }
+          if (since === 0 || now - since < 400) {
+            requestAnimationFrame(tick)
+          } else {
+            // Against the page at rest, where some of it is dim too (the carousel's side slides)
+            const rest = frames.at(-1)?.seen ?? 0
+            const [least] = frames.toSorted((a, b) => a.seen - b.seen)
+            const why = least.placeholder ? ' (a placeholder)' : ''
+            const share = rest === 0 ? 0 : least.seen / rest
+            resolve(
+              share < whole
+                ? `${Math.round(share * 100)}% there ${Math.round(least.at)}ms after it took over${why}`
+                : null
+            )
+          }
+        }
+        requestAnimationFrame(tick)
+      }),
+    { path: to, whole: WHOLE }
+  )
+  await tapTab(page, to)
+  return await worst
 }
 
 /** The longest gap between two frames in the 700ms after a tap on a tab */
@@ -587,10 +677,15 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
   try {
     await page.goto(`${origin}/`, { waitUntil: 'commit' })
     await pageAt(new URL(`${origin}/`)).ready(page)
+    await pagesHere(page)
+    const blank: string[] = []
     // Each page once first, so none of their code loads inside a recording
-    for (const to of ['/you', '/search', '/']) {
+    for (const to of ['/you', '/library', '/search', '/']) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one page after the other
-      await tapTab(page, to)
+      const missing = await blankOf(page, to)
+      if (missing !== null) {
+        blank.push(`${to}: ${missing}`)
+      }
       // oxlint-disable-next-line eslint/no-await-in-loop -- one page after the other
       await arrive(page, to)
     }
@@ -663,9 +758,11 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
         `lostTaps: Home tapped ${QUICK_TAP_MS}ms after You did nothing, ${lostTaps} of ${TAB_RUNS} times`
       )
     }
+    values.blankTabs = blank.length
     values.lostPlaces = lostPlaces.length
     values.wrongPage = wrong.length
     notes.push(
+      ...blank.map((note) => `blankTabs: ${note}`),
       ...lostPlaces.map((note) => `lostPlaces: ${note}`),
       ...wrong.map((note) => `wrongPage: ${note}`),
       `freezes: ${freezes.map((f) => `You ${Math.round(f.you)}ms, Home ${Math.round(f.home)}ms`).join('; ')}`

@@ -725,7 +725,7 @@ export const SUITE: Benchmark[] = [
     surface: PWA_PORTRAIT.surface,
     timing: true,
     title:
-      'The tab bar across page changes in the installed app (WebKit, 390×844), every frame: moving during the change, turning back after it, or ending small; its pill not sliding to the tab; a quick second tap on a tab lost; Home not as it was left; the bars, focus or "/" answering to the page that was left; the longest freeze after a tab is tapped',
+      'The tab bar across page changes in the installed app (WebKit, 390×844), every frame: moving during the change, turning back after it, or ending small; its pill not sliding to the tab; a tab opening blank; a quick second tap on a tab lost; Home not as it was left; the bars, focus or "/" answering to the page that was left; the longest freeze after a tab is tapped',
   },
   {
     // One song across the player page and the installed app's mini bar, against a stand-in for YouTube's player: its
