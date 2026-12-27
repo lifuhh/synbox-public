@@ -24,15 +24,20 @@ test('a fade that skips most of its way in one frame is a teleport when the fram
   expect(judged.stall).toBeNull()
 })
 
-test('the same step in a frame late by either clock is recorded again, never passed', () => {
+test('the same step is recorded again in a frame late enough for a fade to make it, by either clock', () => {
   for (const gap of [
-    { drawn: 40, read: VSYNC },
-    { drawn: VSYNC, read: 40 },
+    { drawn: 60, read: VSYNC },
+    { drawn: VSYNC, read: 60 },
   ]) {
     const judged = fade(gap)
     expect([...judged.teleports]).toEqual([])
     expect(judged.stall).not.toBeNull()
+    expect(judged.unexplained).toBe(false)
   }
+  // Late, but no fade goes that far in 40ms
+  expect([...fade({ drawn: 40, read: 40 }).teleports]).toEqual(['bar'])
+  // Late enough to hide anything
+  expect(fade({ drawn: 200, read: 200 }).unexplained).toBe(true)
 })
 
 // The tab bar at full size, its pill from one tab to the next
