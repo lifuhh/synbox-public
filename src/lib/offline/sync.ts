@@ -76,8 +76,7 @@ const isMySong = (value: unknown): value is MySong =>
   'generatedAt' in value &&
   typeof value.generatedAt === 'number'
 
-// The account's songs as of the last sync, so the list still knows them offline
-// On Sign Out: the next account's songs are its own
+// The next account's songs are its own
 export const forgetMySongs = () => {
   writeJson(MINE_KEY, [])
 }

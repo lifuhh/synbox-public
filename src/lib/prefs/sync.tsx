@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { reloadStoredStyleAtom } from '@/context/atoms'
 import { confirmedUserId, useSignedInId } from '@/lib/auth'
+import { oneAtATime } from '@/lib/one-at-a-time'
 
 import type { PrefOp, Prefs } from './model'
 import { reconcile } from './model'
@@ -58,51 +59,32 @@ const sendPrefs = async (ops: PrefOp[]) => {
   }
 }
 
-let running = false
-let again = false
-
 // Takes the account's newer settings and sends this device's newer ones, for whoever's session it is: another tab may
-// have signed in to another account since this one last asked. One run at a time; a call during a run makes it go
-// round once more
-const syncPrefs = async (reload: (key: string) => void) => {
-  if (running) {
-    again = true
-    return
+// have signed in to another account since this one last asked. Whether the account has them all
+export const syncPrefs = oneAtATime(async (reload: (key: string) => void) => {
+  const userId = await confirmedUserId()
+  if (userId === null) {
+    return false
   }
-  running = true
-  try {
-    do {
-      again = false
-      // oxlint-disable-next-line eslint/no-await-in-loop -- each round compares against the account as it is now
-      const userId = await confirmedUserId()
-      if (userId === null) {
-        break
-      }
-      const owner = prefsOwner()
-      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
-      const account = await fetchPrefs()
-      // Claimed for someone else meanwhile, in another tab
-      const ownerNow = prefsOwner()
-      if (account === null || (ownerNow !== owner && ownerNow !== userId)) {
-        break
-      }
-      // With the account's own settings at hand, so the last account's give way to them in one step
-      claimPrefs(userId, reload)
-      const { apply, send } = reconcile(account, localPrefs(), Date.now())
-      // Before the send, with nothing awaited since the comparison: a setting changed here meanwhile is
-      // never overwritten
-      for (const { key, value, at } of apply) {
-        applyAccountPref(key, value, at)
-        reload(key)
-      }
-      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
-      await sendPrefs(send)
-    } while (again)
-  } catch {
-    // Offline or the Worker is down: the change times keep what to send for the next try
+  const owner = prefsOwner()
+  const account = await fetchPrefs()
+  // Claimed for someone else meanwhile, in another tab
+  const ownerNow = prefsOwner()
+  if (account === null || (ownerNow !== owner && ownerNow !== userId)) {
+    return false
   }
-  running = false
-}
+  // With the account's own settings at hand, so the last account's give way to them in one step
+  claimPrefs(userId, reload)
+  const { apply, send } = reconcile(account, localPrefs(), Date.now())
+  // Before the send, with nothing awaited since the comparison: a setting changed here meanwhile is
+  // never overwritten
+  for (const { key, value, at } of apply) {
+    applyAccountPref(key, value, at)
+    reload(key)
+  }
+  await sendPrefs(send)
+  return true
+})
 
 // Signed in: syncs now, a moment after each change here, and whenever the app comes back to the front or back
 // online (changes made on another device show up then). Returns the cleanup

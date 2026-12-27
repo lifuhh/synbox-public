@@ -20,8 +20,8 @@ import { queryClient } from '@/lib/react-query/query-client'
 import { QUERY_KEYS } from '@/lib/react-query/query-keys'
 import { resetStoredAtoms } from '@/lib/stored-atom'
 
-// What a deleted account leaves on this device. Everything the app stores goes unless it is named here as the device's
-// own, so a store added later goes too without anyone remembering this file
+// What an account leaves on this device, when it was deleted or signs out. Everything the app stores goes unless it is
+// named here as the device's own, so a store added later goes too without anyone remembering this file
 
 // How this device is set up, and what the app notes about itself. The settings that follow an account go through
 // dropPrefs, which knows whose each is
@@ -87,7 +87,7 @@ const emptyCaches = async () => {
   )
 }
 
-// Of what this device holds, the deleted account's: whether the library is, and everything else with it, and which
+// Of what this device holds, the account's: whether the library is, and everything else with it, and which
 // settings (null when they aren't its). What a guest or another account has here since is not
 export interface Leaving {
   library: boolean

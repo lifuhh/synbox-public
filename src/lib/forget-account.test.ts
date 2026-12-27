@@ -19,6 +19,13 @@ const SONG = {
   title: 'A Song',
   videoId: 'ZRtdQ81jPUQ',
 }
+const ACCOUNT = {
+  email: 'a@example.com',
+  id: 'mine',
+  image: null,
+  name: 'A',
+  role: 'user',
+}
 const ACCOUNTS: Record<string, unknown> = {
   favorites: [SONG],
   history: [{ ...SONG, timestamp: 1 }],
@@ -58,6 +65,19 @@ const held = (storage: Storage) =>
   Object.keys(storage)
     .filter((key) => !['[]', '{}'].includes(storage.getItem(key) ?? ''))
     .toSorted()
+
+const toasts = vi.hoisted((): unknown[] => [])
+vi.mock(import('@/components/ui/use-toast'), async (original) => ({
+  ...(await original()),
+  toast: (shown) => {
+    toasts.push(shown.title)
+    return {
+      dismiss: vi.fn<() => void>(),
+      id: '1',
+      update: vi.fn<() => void>(),
+    }
+  },
+}))
 
 let root: Root | null = null
 let asked: string[] = []
@@ -119,6 +139,7 @@ const deleted = () => Response.json({ deleted: true })
 beforeEach(() => {
   vi.resetModules()
   asked = []
+  toasts.length = 0
   caches.clear()
   for (const name of ['avatars', 'google-fonts', 'workbox-precache-v2-x']) {
     caches.add(name)
@@ -180,22 +201,13 @@ test.each([
 })
 
 test('a signed-in account is never asked about', async () => {
-  await visit(
-    {
-      email: 'a@example.com',
-      id: 'mine',
-      image: null,
-      name: 'A',
-      role: 'user',
-    },
-    deleted
-  )
+  await visit(ACCOUNT, deleted)
 
   expect(asked).toEqual([])
   expect(localStorage.getItem('favorites')).toContain(SONG.videoId)
 })
 
-test('after Sign Out the library is a guest’s: only the account’s settings go', async () => {
+test('a library no account owns is a guest’s: only the account’s settings go', async () => {
   localStorage.removeItem('libraryOwner')
   fill(localStorage, {
     lyricsCustomHue: 90,
@@ -213,7 +225,7 @@ test('after Sign Out the library is a guest’s: only the account’s settings g
 
 test('another open tab clears its own copy when one tab learns it', async () => {
   await visit(null, () => Response.json({ deleted: false }))
-  const other = new BroadcastChannel('synbox-account-deleted')
+  const other = new BroadcastChannel('synbox-forget-account')
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin
   other.postMessage({ library: true, prefs: ['lyricsTheme'] })
   await cleared('favorites')
@@ -221,6 +233,73 @@ test('another open tab clears its own copy when one tab learns it', async () => 
 
   expect(held(sessionStorage)).toEqual([])
   expect(localStorage.getItem('favorites')).toBe(null)
+})
+
+// Signs `mine` out of a Worker where `session` is signed in and the call `fails` gets no answer
+const pressSignOut = async (session: string | null, fails: string) => {
+  const calls: string[] = []
+  let user = session
+  vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+    await Promise.resolve()
+    const { pathname } = new URL(url, location.origin)
+    const call = `${init?.method ?? 'GET'} ${pathname}`
+    calls.push(call)
+    if (call === fails) {
+      throw new TypeError('Failed to fetch')
+    }
+    if (call === 'POST /api/auth/sign-out') {
+      user = null
+      return Response.json({ success: true })
+    }
+    return Response.json({
+      bookmarks: [],
+      history: [],
+      playlists: [],
+      prefs: {},
+      user: user === null ? null : { ...ACCOUNT, id: user },
+    })
+  })
+  // The page the press is on, drawn while the session was there
+  const { queryClient } = await import('./react-query/query-client')
+  const { QUERY_KEYS } = await import('./react-query/query-keys')
+  queryClient.setQueryData([QUERY_KEYS.GET_ME], { user: ACCOUNT })
+  const { signOut } = await import('./sign-out')
+  await signOut()
+  return calls
+}
+
+test('Sign Out sends what changed here, then leaves nothing but the device’s own', async () => {
+  const calls = await pressSignOut('mine', 'none')
+
+  const before = calls.slice(0, calls.indexOf('POST /api/auth/sign-out'))
+  expect(before).toContain('POST /api/me/library')
+  expect(before).toContain('POST /api/me/prefs')
+  expect(held(localStorage)).toEqual(Object.keys(DEVICES).toSorted())
+  expect(held(sessionStorage)).toEqual([])
+  expect(caches.has('avatars')).toBe(false)
+  expect(toasts).toEqual([])
+})
+
+test.each([
+  ['the library can’t be sent', 'mine', 'POST /api/me/library'],
+  ['the settings can’t be sent', 'mine', 'POST /api/me/prefs'],
+  ['the session can’t be ended', 'mine', 'POST /api/auth/sign-out'],
+  ['the session had run out', null, 'none'],
+])('Sign Out loses nothing and says so: %s', async (_name, session, fails) => {
+  const before = held(sessionStorage)
+  const calls = await pressSignOut(session, fails)
+
+  expect(calls.includes('POST /api/auth/sign-out')).toBe(
+    fails === 'POST /api/auth/sign-out'
+  )
+  expect(localStorage.getItem('libraryOwner')).toBe('"mine"')
+  expect(localStorage.getItem('lyricsTheme')).toBe('"sakura"')
+  expect(held(localStorage)).toContain('listeningQueue')
+  expect(held(sessionStorage)).toEqual(before)
+  expect(caches.has('avatars')).toBe(true)
+  expect(toasts).toEqual([
+    session === null ? 'Your Sign-In Ran Out' : 'Couldn’t Sign Out',
+  ])
 })
 
 test('every stored atom is made where clearing finds it', () => {

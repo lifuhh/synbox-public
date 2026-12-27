@@ -1,30 +1,61 @@
 import { getDefaultStore } from 'jotai'
 
 import { toast } from '@/components/ui/use-toast'
-import { endSession, forgetAccount } from '@/lib/auth'
-import { emptyLibrary } from '@/lib/library/model'
-import {
-  libraryAtom,
-  libraryOutboxAtom,
-  libraryOwnerAtom,
-} from '@/lib/library/store'
-import { forgetMySongs } from '@/lib/offline/sync'
+import { reloadStoredStyleAtom } from '@/context/atoms'
+import { accountNow, endSession } from '@/lib/auth'
+import { libraryOutboxAtom } from '@/lib/library/store'
+import { syncLibrary } from '@/lib/library/sync'
+import { syncPrefs } from '@/lib/prefs/sync'
 
-// The one way an account's things leave this device by choice; a session that ends on its own keeps them. Nothing is
-// cleared until the server has ended the session. Other open tabs hear it through storage (library/sync.tsx)
-export const signOut = async () => {
-  if (!(await endSession())) {
-    toast({
-      description: 'Check your connection and try again',
-      title: 'Couldn’t Sign Out',
-      variant: 'destructive',
-    })
+import { forgetInEveryTab, loadForgetting } from './forget-tabs'
+
+// Whether the account has every change made on this device
+const sendChanges = async () => {
+  const store = getDefaultStore()
+  const [, prefsSent] = await Promise.all([
+    syncLibrary(store),
+    syncPrefs((key) => {
+      store.set(reloadStoredStyleAtom, key)
+    }),
+  ])
+  return prefsSent === true && store.get(libraryOutboxAtom).length === 0
+}
+
+const refuse = (title: string, description: string) => {
+  toast({ description, title, variant: 'destructive' })
+}
+
+const leave = async () => {
+  const account = accountNow()
+  if (account.state !== 'user') {
     return
   }
-  await forgetAccount()
-  const store = getDefaultStore()
-  store.set(libraryAtom, emptyLibrary)
-  store.set(libraryOutboxAtom, [])
-  store.set(libraryOwnerAtom, null)
-  forgetMySongs()
+  const sent = await sendChanges()
+  if (accountNow().state !== 'user') {
+    // The session had run out: its unsent changes wait here for the account
+    refuse('Your Sign-In Ran Out', 'Sign in again to save your latest changes')
+    return
+  }
+  // What clears the device is at hand before the session ends, or it could end with everything still here
+  if (!(sent && (await loadForgetting()) && (await endSession()))) {
+    refuse('Couldn’t Sign Out', 'Check your connection and try again')
+    return
+  }
+  await forgetInEveryTab(account.me.user.id)
+}
+
+let leaving = false
+
+// The one way an account's things leave this device by choice; a session that ends on its own keeps them. Nothing is
+// cleared until the account has the changes made here and the server has ended the session
+export const signOut = async () => {
+  if (leaving) {
+    return
+  }
+  leaving = true
+  try {
+    await leave()
+  } finally {
+    leaving = false
+  }
 }
