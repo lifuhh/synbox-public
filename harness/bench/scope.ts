@@ -619,7 +619,8 @@ const benchWhy = (
   hit: Affects,
   audited: string[],
   ofProbe: (probe: string) => Set<string>,
-  observes: (roots: string[]) => Set<string>
+  observes: (roots: string[]) => Set<string>,
+  there: (file: string) => boolean
 ): string | null => {
   const { scope } = b
   if (scope === 'always') {
@@ -638,6 +639,11 @@ const benchWhy = (
   const unknown = scope.routes.filter((r) => !audited.includes(r))
   if (unknown.length > 0) {
     return `visits ${unknown.join(', ')}, not an audited route, so it always runs`
+  }
+  // An audit lands before the app code it watches, so it can name a module that comes later, or one since renamed
+  const gone = (scope.shell ?? []).filter((file) => !there(file))
+  if (gone.length > 0) {
+    return `observes ${gone.join(', ')}, which is not there, so it always runs`
   }
   const seen = scope.shell === undefined ? null : observes(scope.shell)
   const shellHit = hit.shell.find((f) => seen === null || seen.has(f))
@@ -746,9 +752,10 @@ export const selectBenches = (
         )
       }
     }
+    const there = (file: string) => existsSync(path.join(repo.top, file))
     const run = new Map<string, string>()
     for (const b of benches) {
-      const why = benchWhy(b, hit, opts.audited, ofProbe, observes)
+      const why = benchWhy(b, hit, opts.audited, ofProbe, observes, there)
       if (why !== null) {
         run.set(b.id, why)
       }
