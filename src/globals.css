@@ -2353,6 +2353,21 @@ html[data-installed] *::-webkit-scrollbar {
     will-change: scale;
   }
 
+  /* The selected tab's pill: it fills the first tab's cell and moves by whole cells and their gap. A transform, so
+     it keeps gliding while the tapped tab's page mounts. Off on a page of no tab */
+  [data-tab-pill] {
+    position: absolute;
+    inset: 0;
+    grid-area: 1 / 1 / 2 / 2;
+    translate: calc(var(--tab) * (100% + 0.25rem));
+    transition: var(--duration-indicator) var(--ease-out);
+    transition-property: translate, opacity;
+
+    &[data-tab-pill='off'] {
+      opacity: 0;
+    }
+  }
+
   [data-tab-nav] {
     & [data-tab-icon],
     & [data-tab-label] {

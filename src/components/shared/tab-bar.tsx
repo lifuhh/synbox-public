@@ -16,6 +16,7 @@ import { pageScroller } from '@/lib/page-scroller'
 import { applyWaitingUpdate, isInstalledPhone } from '@/lib/pwa'
 import { scrollMotion } from '@/lib/reduced-motion'
 import { tabTap } from '@/lib/tab-tap'
+import type { CssVars } from '@/types'
 import { cn } from '@/utils/cn'
 
 // The mini player's code, fetched once a song plays in the installed app, while the player still shows: leaving
@@ -84,34 +85,53 @@ export const TabNav = ({
 }: {
   pathname: string
   onTabClick?: (event: MouseEvent<HTMLAnchorElement>, to: string) => void
-}) => (
-  <nav
-    aria-label='App'
-    data-tab-nav
-    className='grid h-16 grid-cols-4 gap-1 rounded-full bg-glass p-1 shadow-lg ring-1 ring-white/10 backdrop-blur-xl'>
-    {TABS.map(({ to, label, icon: Icon, also }) => {
-      const active = pathname === to || also?.test(pathname) === true
-      return (
-        <Link
-          key={to}
-          to={to}
-          onClick={(event) => {
-            onTabClick?.(event, to)
-          }}
-          aria-current={active ? 'page' : undefined}
-          className={cn(
-            'flex flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium transition-colors',
-            active
-              ? 'bg-glass-selected text-foreground'
-              : 'text-muted-foreground'
-          )}>
-          <Icon data-tab-icon className='size-6' aria-hidden />
-          <span data-tab-label>{label}</span>
-        </Link>
-      )
-    })}
-  </nav>
-)
+}) => {
+  const current = TABS.findIndex(
+    ({ to, also }) => pathname === to || also?.test(pathname) === true
+  )
+  // On a page of no tab (About) the pill fades out where it was, and moves on from there
+  const [place, setPlace] = useState(Math.max(current, 0))
+  if (current !== -1 && current !== place) {
+    setPlace(current)
+  }
+  const pillVars: CssVars = { '--tab': place }
+  return (
+    <nav
+      aria-label='App'
+      data-tab-nav
+      className='relative grid h-16 grid-cols-4 grid-rows-1 gap-1 rounded-full bg-glass p-1 shadow-lg ring-1 ring-white/10 backdrop-blur-xl'>
+      {/* The selected tab's pill, which slides to the tab tapped (globals.css › data-tab-pill). Reduce Motion
+          hides it, and each tab fades its own fill instead */}
+      <span
+        aria-hidden
+        data-tab-pill={current === -1 ? 'off' : 'on'}
+        style={pillVars}
+        className='rounded-full bg-glass-selected motion-reduce:hidden'
+      />
+      {TABS.map(({ to, label, icon: Icon }, index) => {
+        const active = index === current
+        return (
+          <Link
+            key={to}
+            to={to}
+            onClick={(event) => {
+              onTabClick?.(event, to)
+            }}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'flex flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium transition-colors',
+              active
+                ? 'text-foreground motion-reduce:bg-glass-selected'
+                : 'text-muted-foreground'
+            )}>
+            <Icon data-tab-icon className='size-6' aria-hidden />
+            <span data-tab-label>{label}</span>
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
 
 // The tab page shown last and its place in the history (React Router's `idx`), which minimising the player goes back to
 let lastTab: { path: string; search: string; idx: number } | null = null

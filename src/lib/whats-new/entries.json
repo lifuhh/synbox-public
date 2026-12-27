@@ -1,5 +1,11 @@
 [
   {
+    "id": "small-improvements",
+    "date": null,
+    "title": "Small Improvements",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "repeat-once",
     "date": "2026-12-27",
     "title": "Repeat Once",
