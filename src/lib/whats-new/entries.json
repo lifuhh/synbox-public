@@ -1,5 +1,14 @@
 [
   {
+    "id": "tabs-stay-put",
+    "date": null,
+    "title": "Tabs Stay Put",
+    "items": [
+      "In the installed app, each tab opens where you left it, your search and its results included",
+      "Bug fixes and performance improvements"
+    ]
+  },
+  {
     "id": "repeat-once",
     "date": "2026-12-27",
     "title": "Repeat Once",
