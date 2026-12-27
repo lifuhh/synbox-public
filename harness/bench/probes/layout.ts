@@ -294,7 +294,7 @@ const SEARCH_FIELD: OpenedState = {
     { type: 'yo' },
     { shows: { name: 'Search Results', role: 'listbox' } },
   ],
-  views: ['web', 'safari-landscape'],
+  views: ['web', 'pwa-landscape', 'safari-landscape'],
 }
 const SEARCH_BUTTON: OpenedState = {
   name: 'search-button',
@@ -373,8 +373,8 @@ const APP_VIEWS = ['pwa-portrait', 'pwa-landscape']
 /**
  * The UI states a user opens, by route, each audited as its own run (`layout-<page>-<view>+<state>`). The top bar is
  * the same on every page, so its menus are opened on one ordinary page, and its search also on the player, whose watch
- * page has the bar too. In a browser only: the installed app's tab bar takes the place of all but Notifications, and
- * Contact Me and Send Feedback open from its You tab.
+ * page has the bar too. The installed app's tab bar takes the place of its buttons, all but Notifications,
+ * and leaves the search field a phone on its side has. Contact Me and Send Feedback open from its You tab.
  */
 export const OPENED_STATES: Record<string, OpenedState[]> = {
   // Home's field with something in it: its action button changes with what was typed or pasted (Search, play a
