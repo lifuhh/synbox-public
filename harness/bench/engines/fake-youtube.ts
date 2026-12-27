@@ -37,6 +37,8 @@ export interface FakeState {
   playing: boolean
   muted: boolean
   time: number
+  /** Where in the song it last began to play: what a page that stalls right after can no longer read from `time` */
+  began: number | null
   /** performance.now() as `time` was read: how far a song moved is judged by the page's own clock, never the harness's */
   at: number
   /** Players built so far, and times this one's iframe loaded: 1 unless it was moved in the document */
@@ -104,6 +106,7 @@ const install = (given: FakePlan) => {
     // The embed
     state = UNSTARTED
     muted = false
+    began: number | null = null
     private volume = 100
     private rate = 1
     private readonly rates = [0.5, 1, 1.5, 2]
@@ -192,6 +195,9 @@ const install = (given: FakePlan) => {
       this.at = this.time()
       this.since = performance.now()
       this.state = state
+      if (state === PLAYING) {
+        this.began = this.at
+      }
       this.send(() => {
         this.tell()
         this.events?.onStateChange?.({ data: state })
@@ -352,6 +358,7 @@ const install = (given: FakePlan) => {
         ? null
         : {
             at: performance.now(),
+            began: latest.began,
             builds,
             loads: latest.loads,
             muted: latest.muted,

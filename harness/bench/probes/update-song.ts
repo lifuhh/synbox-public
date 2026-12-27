@@ -249,19 +249,26 @@ const run = async (origin: string): Promise<Sample> => {
       notes.push('updatesMissed: the song paused, a tab tapped')
     }
     const play = page.locator('[data-resume-box] button[aria-label="Play"]')
-    const back = await play
-      .tap({ timeout: 5000 })
-      .then(async () => {
-        await playing(page)
-        return await song(page)
-      })
-      .catch(() => null)
-    const off = Math.abs((back?.time ?? 0) - (left?.time ?? 0))
-    if (back?.videoId !== left?.videoId || off > SLACK_SEC) {
+    // How soon Play answers is not what this counts: on a busy machine a press has waited 4s for the page (2026-12-27)
+    let lost: string | null = 'no song to play in the mini bar after the update'
+    try {
+      await play.tap({ timeout: WAIT_MS })
+      lost = 'Play pressed in the mini bar, and the song never played'
+      await playing(page)
+      const back = await song(page)
+      const same = back?.videoId === left?.videoId
+      // Where it began, not where it is: a page that stalls right after has played on by the time it is read
+      const off = Math.abs((back?.began ?? 0) - (left?.time ?? 0))
+      lost =
+        same && off <= SLACK_SEC
+          ? null
+          : `${same ? 'the same song' : 'another song'}, ${Math.round(off)}s from where it was paused`
+    } catch {
+      // What it had come to by then stands
+    }
+    if (lost !== null) {
       values.songsLost += 1
-      notes.push(
-        `songsLost: ${back === null ? 'no song to play in the mini bar after the update' : `${back.videoId === left?.videoId ? 'the same song' : 'another song'}, ${Math.round(off)}s from where it was paused`}`
-      )
+      notes.push(`songsLost: ${lost}`)
     }
     return { notes, values }
   } finally {
