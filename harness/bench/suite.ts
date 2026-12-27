@@ -442,7 +442,7 @@ const ONE_LINE_DRAG: DragCase = {
 
 /**
  * A signed-in device whose sign-in check fails or finds the session expired: nothing it holds is lost, sent to another
- * account, or drawn as a guest's (probes/account-state.ts)
+ * account, or drawn as a guest's, and nothing of a deleted account stays (probes/account-state.ts)
  */
 const accountState = (v: View): Benchmark => ({
   id: `account-state-${v.name}`,
@@ -455,12 +455,20 @@ const accountState = (v: View): Benchmark => ({
     [
       'src/lib/auth.ts',
       'src/lib/library/sync.tsx',
+      // What clears a deleted account's things, and the stores that hold them
+      'src/lib/deleted-account.tsx',
+      'src/lib/forget-account.ts',
+      'src/lib/stored-atom.ts',
+      'src/lib/library/store.ts',
+      'src/lib/listening/store.tsx',
+      'src/lib/offline/sync.ts',
+      'src/lib/prefs/storage.ts',
       'src/components/topbar/notifications.tsx',
       'src/components/topbar/profile-button.tsx',
     ]
   ),
   surface: v.surface,
-  title: `A signed-in device (${v.label}): its sign-in check fails (pages drawn signed out), or its session expired (songs lost, unsent changes lost or sent to another account)`,
+  title: `A signed-in device (${v.label}): its sign-in check fails (pages drawn signed out), its session expired (songs lost, unsent changes lost or sent to another account), or the account was deleted (what the device still holds of it)`,
 })
 
 /** Home's Recommendations row pressed while it moves (probes/row-tap.ts) */
