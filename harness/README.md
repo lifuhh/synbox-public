@@ -211,7 +211,7 @@ It never covers: a real sign-in (the Google round trip and the session it makes)
 Finished work is merged into `staging`, never into `main`. `bun harness/release.ts` ships everything in staging as one merge to `main`, which is one Netlify build. The global hook blocks every other way into `main`: a PR into it, a merge into it and a push to it.
 
 ```sh
-bun harness/release.ts --dry-run   # what staging would ship
+bun harness/release.ts --dry-run   # what staging would ship, and what is still being built elsewhere
 bun harness/release.ts --preview   # one deploy preview of staging, smoke-tested, for a phone check; merges nothing
 bun harness/release.ts             # check, local smoke, PR staging → main, deploy preview + smoke, merge, live, smoke live: 2 builds
 bun harness/release.ts --no-preview  # the same without the deploy preview, once the local smoke passed: 1 build

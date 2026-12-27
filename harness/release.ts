@@ -34,6 +34,7 @@ import {
 import type { WhatsNewEntry } from '../src/lib/whats-new/model'
 import { isRecord, parseJson } from './bench/json'
 import { readVerdict, repoAt, storeDir } from './bench/store'
+import { stillBuilding } from './in-flight'
 
 const STAGING = 'staging'
 const SITE = 'https://synbox.io'
@@ -543,6 +544,15 @@ const release = () => {
   }
   checkStaging(dir)
   if (flags['dry-run'] === true) {
+    const building = stillBuilding(dir)
+    if (building.length > 0) {
+      say(
+        'still being built, not in this release (say so in the ship question):'
+      )
+      for (const line of building) {
+        say(`  ${line}`)
+      }
+    }
     say(
       'smoke: a release smoke-tests a local production build of staging first (no build minutes), then a deploy preview (1 Netlify build; skipped with --no-preview), then the live site after the merge (1 build)'
     )
@@ -602,7 +612,17 @@ const release = () => {
       `smoke FAIL on the deploy preview of #${number}: nothing was merged. Fix it in a PR into staging, then release again`
     )
   }
-  gh('pr', 'merge', number, '--merge')
+  // Only the commit judged above: a PR merged into staging meanwhile would go live unchecked
+  const judged = run('git', ['-C', dir, 'rev-parse', 'HEAD'], dir)
+  if (
+    git('ls-remote', 'origin', `refs/heads/${STAGING}`).split(/\s/u)[0] !==
+    judged
+  ) {
+    throw new Error(
+      `staging moved past ${judged.slice(0, 8)} while this release checked it: nothing was merged. Release again`
+    )
+  }
+  gh('pr', 'merge', number, '--merge', '--match-head-commit', judged)
   git('fetch', '--quiet', 'origin')
   const sha = git('rev-parse', 'origin/main')
   say(`merged #${number} into main (${sha.slice(0, 8)})`)
