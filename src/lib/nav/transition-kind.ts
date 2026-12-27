@@ -1,13 +1,15 @@
 // How one page change moves (app-router.tsx runs it, globals.css › html[data-nav] draws it):
-// - `swap`: in the installed app, tab to tab and the player to and from any page: the new page is there at once and
-//   fades in, live, over 150ms. Not a view transition: one freezes the screen while it pictures the page, and takes
-//   every tap until it is over
+// - `cut`: in the installed app, tab to tab: the new page is there whole in the next frame, as a phone's own tabs
+//   change. A fade in would start from an empty screen
+// - `swap`: in the installed app, the player to and from any page: the new page is there at once and fades in, live,
+//   over 150ms. Neither is a view transition: one freezes the screen while it pictures the page, and takes every tap
+//   until it is over
 // - `fade`: a 150ms cross-fade. Any page change with a mouse, and in a browser anything to or from the player, whose
 //   video is laid over the page by script and can't ride a sliding snapshot
 // - `push` / `pop`: on a touch screen, a page deeper in slides in from the right over the one it came from, and
 //   slides back off on the way out, as a phone's own apps do
 // - `none`: nothing to animate, or something else already did
-export type NavKind = 'none' | 'swap' | 'fade' | 'push' | 'pop'
+export type NavKind = 'none' | 'cut' | 'swap' | 'fade' | 'push' | 'pop'
 
 const PLAYER = /^\/v\/[^/]+\/?$/u
 
@@ -51,11 +53,11 @@ export const navKind = ({
   if (fromPlayer && toPlayer) {
     return 'none'
   }
-  if (
-    installed &&
-    (fromPlayer || toPlayer || (isTabRoot(from) && isTabRoot(to)))
-  ) {
+  if (installed && (fromPlayer || toPlayer)) {
     return 'swap'
+  }
+  if (installed && isTabRoot(from) && isTabRoot(to)) {
+    return 'cut'
   }
   if (fromPlayer || toPlayer || !touch || reducedMotion) {
     return 'fade'

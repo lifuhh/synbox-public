@@ -1583,8 +1583,11 @@ button[aria-expanded='true']:is(:hover, :focus-visible) > .control-tip {
 @utility rise-delay-* {
   --rise-delay: calc(--value(integer) * 1ms);
 }
+/* Not in Home back from another tab (kept-home.tsx): it is there whole, as it was left */
 @utility appear {
-  animation: appear 0.2s ease-out both;
+  &:not([data-kept-left] *) {
+    animation: appear 0.2s ease-out both;
+  }
 }
 /* The phone's search (topbar-search.tsx): a panel floating 8px under the status bar and inside the side insets, as
    tall as the screen above the keyboard allows (--vv-top and --vv-h follow the visual viewport while it is open). It
@@ -2354,18 +2357,12 @@ html[data-installed] *::-webkit-scrollbar {
   }
 
   /* The selected tab's pill: it fills the first tab's cell and moves by whole cells and their gap. A transform, so
-     it keeps gliding while the tapped tab's page mounts. Off on a page of no tab */
+     it keeps gliding while the tapped tab's page mounts */
   [data-tab-pill] {
-    position: absolute;
-    inset: 0;
     grid-area: 1 / 1 / 2 / 2;
     translate: calc(var(--tab) * (100% + 0.25rem));
     transition: var(--duration-indicator) var(--ease-out);
     transition-property: translate, opacity;
-
-    &[data-tab-pill='off'] {
-      opacity: 0;
-    }
   }
 
   [data-tab-nav] {
