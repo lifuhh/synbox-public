@@ -487,7 +487,16 @@ export const LibraryView = ({
               compact
               className='flex h-10 w-max min-w-full justify-start touch:h-12'>
               {library.tabs.map(({ id, label }) => (
-                <TabsTrigger key={id} value={id} compact className='h-full'>
+                // They share the room left over, or it all sat after the last one on a wider phone. Not a guest's three
+                // in the menu, which grew far too wide
+                <TabsTrigger
+                  key={id}
+                  value={id}
+                  compact
+                  className={cn(
+                    'h-full',
+                    (!menu || library.tabs.length === TABS.length) && 'grow'
+                  )}>
                   {label}
                 </TabsTrigger>
               ))}
