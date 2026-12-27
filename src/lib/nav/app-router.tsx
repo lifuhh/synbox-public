@@ -11,6 +11,7 @@ import type { Location } from 'react-router'
 import { isInstalledPhone, openOnNewVersion } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
 
+import { rememberTab } from './page-tab'
 import { rememberScroll, restoreScroll } from './scroll-memory'
 import { isTabRoot, navKind } from './transition-kind'
 import type { NavKind } from './transition-kind'
@@ -181,6 +182,7 @@ const AppRouter = ({ children }: { children: ReactNode }) => {
         const from = asked.current
         const to = { action, location }
         asked.current = to
+        rememberTab(from.location, location, action)
         const samePage = from.location.pathname === location.pathname
         if (!samePage) {
           rememberScroll(

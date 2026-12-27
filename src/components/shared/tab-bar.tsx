@@ -12,6 +12,8 @@ import { Link, useLocation } from 'react-router'
 
 import { requestPageRefresh } from '@/lib/home-refresh'
 import { resumeSongAtom } from '@/lib/listening/store'
+import { tabOf } from '@/lib/nav/page-tab'
+import type { TabPath } from '@/lib/nav/page-tab'
 import { pageScroller } from '@/lib/page-scroller'
 import { applyWaitingUpdate, isInstalledPhone } from '@/lib/pwa'
 import { scrollMotion } from '@/lib/reduced-motion'
@@ -47,28 +49,16 @@ const useMiniBar = (wanted: boolean) => {
   return miniBar
 }
 
-// `also`: other pages the tab is the home of (playlists open from the Library)
-// A tab is current on its own page, and on the pages it is the home of; NavLink's own aria-current would leave
-// those out
-const TABS: {
-  to: string
-  label: string
-  icon: LucideIcon
-  also?: RegExp
-}[] = [
+const TABS: { to: TabPath; label: string; icon: LucideIcon }[] = [
   { icon: HouseIcon, label: 'Home', to: '/' },
   { icon: SearchIcon, label: 'Search', to: '/search' },
-  {
-    also: /^\/playlists/u,
-    icon: LibraryBigIcon,
-    label: 'Library',
-    to: '/library',
-  },
+  { icon: LibraryBigIcon, label: 'Library', to: '/library' },
   { icon: CircleUserRoundIcon, label: 'You', to: '/you' },
 ]
 
 // The player, a song's reader and the admin pages own the whole screen; every other page gets the tabs
-const TAB_PAGES = /^\/(?:search|library|you|playlists(?:\/[^/]+)?|about)?$/u
+const TAB_PAGES =
+  /^\/(?:search|library|you|playlists(?:\/[^/]+)?|about|privacy|terms|whats-new)?$/u
 
 // Within this many pixels of the top counts as at the top (iOS reports a pull past the top as negative)
 const TOP_SLACK_PX = 2
@@ -79,22 +69,18 @@ const REFRESHING_TABS = new Set(['/', '/library'])
 export const DOCK =
   'fixed inset-x-0 bottom-[calc(var(--safe-bottom)+0.5rem)] z-40 mx-auto flex w-[min(28rem,calc(100%-1rem))] flex-col gap-2'
 
+// `tab`: the tab the page on screen belongs to (page-tab.ts), marked also on a page deeper in
 export const TabNav = ({
+  tab,
   pathname,
   onTabClick,
 }: {
-  pathname: string
+  tab: TabPath
+  pathname?: string
   onTabClick?: (event: MouseEvent<HTMLAnchorElement>, to: string) => void
 }) => {
-  const current = TABS.findIndex(
-    ({ to, also }) => pathname === to || also?.test(pathname) === true
-  )
-  // On a page of no tab (About) the pill fades out where it was, and moves on from there
-  const [place, setPlace] = useState(Math.max(current, 0))
-  if (current !== -1 && current !== place) {
-    setPlace(current)
-  }
-  const pillVars: CssVars = { '--tab': place }
+  const current = TABS.findIndex(({ to }) => to === tab)
+  const pillVars: CssVars = { '--tab': current }
   return (
     <nav
       aria-label='App'
@@ -106,13 +92,11 @@ export const TabNav = ({
         aria-hidden
         data-tab-pill
         style={pillVars}
-        className={cn(
-          'absolute inset-0 rounded-full bg-glass-selected motion-reduce:hidden',
-          current === -1 && 'opacity-0'
-        )}
+        className='absolute inset-0 rounded-full bg-glass-selected motion-reduce:hidden'
       />
       {TABS.map(({ to, label, icon: Icon }, index) => {
         const active = index === current
+        const here = pathname === to ? 'page' : 'true'
         return (
           <Link
             key={to}
@@ -120,7 +104,7 @@ export const TabNav = ({
             onClick={(event) => {
               onTabClick?.(event, to)
             }}
-            aria-current={active ? 'page' : undefined}
+            aria-current={active ? here : undefined}
             className={cn(
               'flex flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium transition-colors',
               active
@@ -137,7 +121,12 @@ export const TabNav = ({
 }
 
 // The tab page shown last and its place in the history (React Router's `idx`), which minimising the player goes back to
-let lastTab: { path: string; search: string; idx: number } | null = null
+let lastTab: {
+  path: string
+  search: string
+  idx: number
+  tab: TabPath
+} | null = null
 export const returnTab = () => lastTab
 export const historyIdx = () => {
   const state: unknown = window.history.state
@@ -153,7 +142,8 @@ export const historyIdx = () => {
 // home indicator, with the mini player above them. The website (and the app on a computer) keeps the top bar.
 // While the page scrolls down the pill shrinks and drops its labels, and comes back on the way up (globals.css)
 const TabBar = () => {
-  const { pathname, search } = useLocation()
+  const { key, pathname, search } = useLocation()
+  const tab = tabOf({ key, pathname })
   const [song] = useAtom(resumeSongAtom)
   const shown = isInstalledPhone() && TAB_PAGES.test(pathname)
   const resume = shown && song !== null
@@ -163,9 +153,9 @@ const TabBar = () => {
 
   useEffect(() => {
     if (shown) {
-      lastTab = { idx: historyIdx(), path: pathname, search }
+      lastTab = { idx: historyIdx(), path: pathname, search, tab }
     }
-  }, [shown, pathname, search])
+  }, [shown, pathname, search, tab])
 
   useEffect(() => {
     const root = document.documentElement
@@ -218,7 +208,7 @@ const TabBar = () => {
     <div data-tabbar-root className={DOCK}>
       {/* oxlint-disable-next-line react/static-components -- mini-bar.tsx's default export, loaded once, never made here */}
       {MiniBar !== null && <MiniBar />}
-      <TabNav pathname={pathname} onTabClick={onTabClick} />
+      <TabNav tab={tab} pathname={pathname} onTabClick={onTabClick} />
     </div>
   )
 }
