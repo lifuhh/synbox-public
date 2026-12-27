@@ -1,27 +1,26 @@
 import { focusManager } from '@tanstack/react-query'
 import { useSetAtom } from 'jotai'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { z } from 'zod'
 
 import { reloadStoredStyleAtom } from '@/context/atoms'
-import { useSignedInId } from '@/lib/auth'
+import { confirmedUserId, useSignedInId } from '@/lib/auth'
 
 import type { PrefOp, Prefs } from './model'
 import { reconcile } from './model'
 import {
   applyAccountPref,
+  claimPrefs,
   forgetPrefTimes,
   listenForPrefChanges,
   localPrefs,
+  prefsOwner,
 } from './storage'
 
 // The Worker refuses more in one request (worker/src/prefs.ts › PREF_OPS_LIMIT)
 const OPS_PER_REQUEST = 500
 // A few quick changes (dragging a size slider) go in one request
 const SEND_DELAY_MS = 1000
-// The account whose settings this device last synced with, kept after sign-out: signing back in to it keeps
-// what changed here meanwhile, and signing in to another account lets that account's settings win
-const OWNER_KEY = 'prefsOwner'
 
 const prefsSchema = z.object({
   prefs: z.record(z.string(), z.object({ at: z.number(), value: z.unknown() })),
@@ -62,9 +61,10 @@ const sendPrefs = async (ops: PrefOp[]) => {
 let running = false
 let again = false
 
-// Takes the account's newer settings and sends this device's newer ones. One run at a time; a call during a
-// run makes it go round once more
-export const syncPrefs = async (reload: (key: string) => void) => {
+// Takes the account's newer settings and sends this device's newer ones, for whoever's session it is: another tab may
+// have signed in to another account since this one last asked. One run at a time; a call during a run makes it go
+// round once more
+const syncPrefs = async (reload: (key: string) => void) => {
   if (running) {
     again = true
     return
@@ -74,10 +74,20 @@ export const syncPrefs = async (reload: (key: string) => void) => {
     do {
       again = false
       // oxlint-disable-next-line eslint/no-await-in-loop -- each round compares against the account as it is now
-      const account = await fetchPrefs()
-      if (account === null) {
+      const userId = await confirmedUserId()
+      if (userId === null) {
         break
       }
+      const owner = prefsOwner()
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      const account = await fetchPrefs()
+      // Claimed for someone else meanwhile, in another tab
+      const ownerNow = prefsOwner()
+      if (account === null || (ownerNow !== owner && ownerNow !== userId)) {
+        break
+      }
+      // With the account's own settings at hand, so the last account's give way to them in one step
+      claimPrefs(userId, reload)
       const { apply, send } = reconcile(account, localPrefs(), Date.now())
       // Before the send, with nothing awaited since the comparison: a setting changed here meanwhile is
       // never overwritten
@@ -97,14 +107,10 @@ export const syncPrefs = async (reload: (key: string) => void) => {
 // Signed in: syncs now, a moment after each change here, and whenever the app comes back to the front or back
 // online (changes made on another device show up then). Returns the cleanup
 const keepInStep = (userId: string, sync: () => Promise<void>) => {
-  try {
-    const owner = localStorage.getItem(OWNER_KEY)
-    if (owner !== null && owner !== userId) {
-      forgetPrefTimes()
-    }
-    localStorage.setItem(OWNER_KEY, userId)
-  } catch {
-    // Storage blocked: nothing on this device to keep in step
+  // Another account's settings win over what changed here before it signed in
+  const owner = prefsOwner()
+  if (owner !== null && owner !== userId) {
+    forgetPrefTimes()
   }
   void sync()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -135,13 +141,14 @@ const keepInStep = (userId: string, sync: () => Promise<void>) => {
 export const PrefsSync = () => {
   const userId = useSignedInId()
   const reload = useSetAtom(reloadStoredStyleAtom)
-  const sync = useCallback(async () => {
-    await syncPrefs(reload)
-  }, [reload])
-
   useEffect(
-    () => (userId === null ? undefined : keepInStep(userId, sync)),
-    [userId, sync]
+    () =>
+      userId === null
+        ? undefined
+        : keepInStep(userId, async () => {
+            await syncPrefs(reload)
+          }),
+    [userId, reload]
   )
 
   return null
