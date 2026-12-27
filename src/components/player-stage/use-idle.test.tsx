@@ -89,6 +89,8 @@ afterEach(() => {
   root = null
   vi.useRealTimers()
   delete document.documentElement.dataset.watch
+  delete document.documentElement.dataset.theaterMove
+  delete document.documentElement.dataset.transition
 })
 
 test('on the watch page, a mouse leaving the video for the top bar idles the controls at once', () => {
@@ -153,3 +155,21 @@ test('focus moved into the controls by Tab still holds them', () => {
   elapse(IDLE_MS * 3)
   expect(state.idle).toBe(false)
 })
+
+// A slow phone or computer: Theater Mode or the zoom into full screen still running once the idle time is up
+test.each(['theaterMove', 'transition'])(
+  'controls whose idle time ends during a layout change (%s) stay until it is over',
+  (mark) => {
+    const { app, stage } = page()
+    mount(stage, app)
+    pointer('pointerdown', stage)
+    document.documentElement.dataset[mark] = 'move'
+
+    elapse(IDLE_MS * 1.5)
+    expect(state.idle).toBe(false)
+
+    Reflect.deleteProperty(document.documentElement.dataset, mark)
+    elapse(IDLE_MS)
+    expect(state.idle).toBe(true)
+  }
+)
