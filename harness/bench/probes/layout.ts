@@ -294,7 +294,7 @@ const SEARCH_FIELD: OpenedState = {
     { type: 'yo' },
     { shows: { name: 'Search Results', role: 'listbox' } },
   ],
-  views: ['web'],
+  views: ['web', 'safari-landscape'],
 }
 const SEARCH_BUTTON: OpenedState = {
   name: 'search-button',
@@ -366,6 +366,8 @@ const writeStates = (
 }
 
 const BROWSER_VIEWS = ['web', 'safari-portrait', 'safari-narrow']
+// The top bar's own menus also on a phone on its side, where they have the least height to open in
+const MENU_VIEWS = [...BROWSER_VIEWS, 'safari-landscape']
 const APP_VIEWS = ['pwa-portrait', 'pwa-landscape']
 
 /**
@@ -454,7 +456,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'Library', role: 'button' } },
         { shows: { name: 'Library', role: 'dialog' } },
       ],
-      views: BROWSER_VIEWS,
+      views: MENU_VIEWS,
     },
     {
       // A guest's account menu (a signed-in user's is the same menu behind the avatar)
@@ -463,7 +465,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'More', role: 'button' } },
         { shows: { name: 'More', role: 'menu' } },
       ],
-      views: BROWSER_VIEWS,
+      views: MENU_VIEWS,
     },
     ...writeStates(
       {
@@ -484,7 +486,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
     },
   ],
   '/v/:videoId': [
-    SEARCH_FIELD,
+    { ...SEARCH_FIELD, views: ['web'] },
     // Safari only: the installed app's player held upright has no top bar (its Minimize Player and the drag down go
     // back to the tabs, where Search is)
     SEARCH_BUTTON,
@@ -640,7 +642,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'Expand Lyrics', role: 'button' } },
         { shows: { name: 'Minimize Lyrics', role: 'button' } },
       ],
-      views: ['safari-portrait'],
+      views: ['pwa-portrait', 'safari-portrait'],
     },
   ],
   '/you': writeStates({ account: [], guest: [], role: 'button' }, APP_VIEWS),

@@ -108,7 +108,8 @@ const count = (key: string, gate = true): MetricSpec => ({
 })
 
 const DESKTOP = WEB.surface
-const BUSY_PAGES = new Set(['home', 'gallery', 'player', 'search'])
+// Audited in iPhone Safari on its side too: where the layout is busiest, and where the top bar's menus are opened
+const ON_ITS_SIDE = new Set(['home', 'gallery', 'player', 'search', 'privacy'])
 
 /** The route of the player, which most probes play a song on */
 const PLAYER = '/v/:videoId'
@@ -618,12 +619,12 @@ export const SUITE: Benchmark[] = [
   },
   player('6rG_irmOQsM'),
   // Every route in src/app.tsx in all views, so a new page is audited without anyone adding it; iPhone Safari
-  // too (its own top bar, no tab bar), on its side where the layout is busiest
+  // too (its own top bar, no tab bar), on its side on a few
   ...layoutPages().flatMap((page) =>
     layouts(page, [
       ...ALL_VIEWS,
       SAFARI_PORTRAIT,
-      ...(BUSY_PAGES.has(page.name) ? [SAFARI_LANDSCAPE] : []),
+      ...(ON_ITS_SIDE.has(page.name) ? [SAFARI_LANDSCAPE] : []),
       SAFARI_NARROW,
     ])
   ),
