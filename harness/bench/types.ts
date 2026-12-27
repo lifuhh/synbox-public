@@ -123,6 +123,14 @@ export interface MetricResult {
 
 export type Status = 'pass' | 'fail'
 
+/** The run of an audit whose pass another tree's check kept: the tree and commit it ran on, and when */
+export interface KeptPass {
+  tree: string
+  sha: string
+  branch: string
+  at: string
+}
+
 /** What `check` stamps for a tree; the PR hook and the release read it */
 export interface Verdict {
   schema: 'harness/verdict@1'
@@ -138,13 +146,15 @@ export interface Verdict {
   steps: { name: string; ms: number; status: Status; detail: string }[]
   /**
    * Which audits ran and why. `full`: all of them (`--full`, the release, a clean checkout of staging). `scoped`:
-   * those the branch's diff against `base` reaches. Absent on verdicts from before scoping, which ran everything
+   * those the branch's diff against `base` reaches: `ran` here, or `kept` from another tree's run that nothing they
+   * depend on has changed since (passes.ts). Absent on verdicts from before scoping, which ran everything
    */
   scope?: {
     mode: 'full' | 'scoped'
     base: string | null
     why: string[]
     ran: Record<string, string>
+    kept?: Record<string, KeptPass>
     skipped: number
   }
   /** Stamped without a run: only docs changed since the passing verdict of `tree` (commit `sha`) */

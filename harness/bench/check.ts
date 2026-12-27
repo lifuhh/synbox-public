@@ -2,18 +2,32 @@
 // here is compared with a baseline: typecheck, lint, tests and format, bytes shipped against harness/budgets.json,
 // and browser audits of the app's routes (harness/routes.json says which are skipped) on desktop and phone screens
 // against the same budgets. A PR's check runs the browser audits its diff can affect (scope.ts); `--full`, which
-// the release uses, runs them all. It stops at the first failure, prints each step's seconds, and stamps a verdict
-// for the committed tree only when every selected step ran. A docs-only commit after a passing verdict reuses it.
+// the release uses, runs them all. An audit whose pass on another tree still stands is kept, not run (passes.ts;
+// never with `--full`). A static check that fails ends the run; the audits go on after a failure, up to FAULTS of
+// them, so one run names every fault. It prints each step's seconds, and stamps a verdict for the committed tree only
+// when every selected step ran or was kept. A docs-only commit after a passing verdict reuses it.
 
 import { execFileSync, spawn } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { buildWorkingTree } from './build'
-import { closeBrowsers, replayFonts, replayYouTubeApi } from './engines/browser'
+import {
+  browserVersions,
+  closeBrowsers,
+  replayFonts,
+  replayYouTubeApi,
+} from './engines/browser'
 import { evaluatorTouched } from './gate'
 import { isRecord, parseJson } from './json'
 import { holdMachine, holdSlot } from './lock'
+import {
+  recordingsReader,
+  recordResult,
+  setupOf,
+  standingResults,
+} from './passes'
+import type { Result, Standing } from './passes'
 import { appRoutes, routeConfig, routeProblems } from './probes/layout'
 import { pruneBenchStore } from './retention'
 import { reusableVerdict } from './reuse'
@@ -30,6 +44,14 @@ import type { Benchmark, Sample, Status, Verdict } from './types'
 /** Where a branch's own changes start: what it adds to staging */
 const STAGING = 'origin/staging'
 const STATIC = ['typecheck', 'lint', 'test', 'fmt:check']
+
+/**
+ * Failing audits after which none is started. Until then the rest still run: their passes are kept for the next run,
+ * so going on costs nothing the fix's own run wouldn't spend, and a second fault shows now instead of a run later
+ * (from 2026-12-20 to 27, one branch met five different faults in five runs of 10 to 50 minutes). Five failures mean
+ * the page or the shell is broken, and every audit left would say so, some after waiting out 90 s
+ */
+const FAULTS = 5
 
 type Budgets = Record<string, Record<string, number>>
 
@@ -317,21 +339,52 @@ const choose = (
 
 const scopeOf = (
   selection: Selection | null,
+  kept: Standing['kept'],
   total: number
 ): Verdict['scope'] =>
   selection === null
     ? undefined
     : {
         base: selection.base,
+        kept: Object.fromEntries(
+          [...kept].map(([id, { at, branch, sha, tree }]) => [
+            id,
+            { at, branch, sha, tree },
+          ])
+        ),
         mode: selection.mode,
-        ran: Object.fromEntries(selection.run),
+        ran: Object.fromEntries(
+          [...selection.run].filter(([id]) => !kept.has(id))
+        ),
         skipped: total - selection.run.size,
         why: selection.why,
       }
 
+const ranOn = (r: Result): string =>
+  `tree ${r.tree.slice(0, 8)} (${r.branch} ${r.sha.slice(0, 8)}, ${r.at.slice(0, 16)}Z)`
+
+/** Every kept audit by the tree it ran on, with the time of that tree's oldest */
+const describeKept = (kept: Standing['kept']): string => {
+  const byTree = new Map<string, { ids: string[]; oldest: Result }>()
+  for (const [id, r] of kept) {
+    const seen = byTree.get(r.tree)
+    byTree.set(r.tree, {
+      ids: [...(seen?.ids ?? []), id],
+      oldest: seen !== undefined && seen.oldest.at < r.at ? seen.oldest : r,
+    })
+  }
+  return [...byTree.values()]
+    .map(
+      ({ ids, oldest }) =>
+        `kept ${ids.length} from ${ranOn(oldest)}, nothing they depend on differs:\n  ${ids.join(' ')}\n`
+    )
+    .join('')
+}
+
 const summaryOf = (
   steps: Step[],
   selection: Selection | null,
+  kept: Standing['kept'],
   total: number
 ): string => {
   const failures = steps.filter((s) => s.status === 'fail')
@@ -341,7 +394,7 @@ const summaryOf = (
       .join('; ')
   }
   return selection?.mode === 'scoped'
-    ? `all checks pass (scoped: ${selection.run.size} of ${total})`
+    ? `all checks pass (scoped: ${selection.run.size} of ${total}${kept.size === 0 ? '' : `; ${selection.run.size - kept.size} ran, ${kept.size} kept from earlier trees`})`
     : 'all checks pass'
 }
 
@@ -375,9 +428,11 @@ export const runCheck = async (
       `${s.status === 'pass' ? 'ok  ' : 'FAIL'} ${s.name.padEnd(36)} ${(s.ms / 1000).toFixed(1).padStart(5)}s${s.detail === '' ? '' : `  ${s.detail.split('\n').join('\n      ')}`}\n`
     )
   }
-  const failed = () => steps.some((s) => s.status === 'fail')
+  const failures = () => steps.filter((s) => s.status === 'fail').length
+  const failed = () => failures() > 0
   const exact = SUITE.filter(isExact)
   const { selection, selected } = choose(repo, exact, opts)
+  let standing: Standing = { failedBefore: new Map(), kept: new Map() }
 
   const runId = `check-${new Date().toISOString().replaceAll(/[:.]/gu, '-').slice(0, 19)}`
 
@@ -450,10 +505,27 @@ export const runCheck = async (
     }
 
     const budgets = readBudgets(repo)
-    const benches = selected
-    if (benches.length === 0) {
+    if (selected.length === 0) {
       throw new Error(`no check matches --only ${opts.only?.join(',')}`)
     }
+    const { chrome } = await browserVersions()
+    const setup = setupOf(repo, dist, chrome)
+    const recordings = recordingsReader(repo)
+    if (selection?.mode === 'scoped') {
+      const t = Date.now()
+      standing = standingResults(repo, {
+        audited: auditedRoutes(),
+        recordings: recordings(),
+        selected,
+        setup,
+      })
+      process.stdout.write(describeKept(standing.kept))
+      opts.log(
+        `${standing.kept.size} of ${selected.length} kept, worked out in ${((Date.now() - t) / 1000).toFixed(1)}s`
+      )
+    }
+    const benches = selected.filter((b) => !standing.kept.has(b.id))
+    const ids = new Set(benches.map((b) => b.id))
     const server = serveBuild({
       distDir: dist,
       fixturesDir: storeDir(repo, 'bench', 'fixtures'),
@@ -465,6 +537,7 @@ export const runCheck = async (
     const measureOne = async (bench: Benchmark): Promise<void> => {
       const artifactDir = storeDir(repo, 'bench', 'runs', runId, bench.id)
       const t = Date.now()
+      const at = new Date(t).toISOString()
       const once = async () => {
         const r = await bench
           .run(
@@ -499,6 +572,27 @@ export const runCheck = async (
         result = await once()
       }
       const ok = result.problems.length === 0
+      // `--only` stamps nothing and an edited tree has no name, so neither leaves a result to keep
+      if (stamped && !repo.dirty) {
+        recordResult(repo, {
+          at,
+          audit: bench.id,
+          branch: repo.branch,
+          detail: result.problems.join('; ').slice(0, 300),
+          recordings: recordings(),
+          retried: retried !== '',
+          setup,
+          sha: repo.sha,
+          status: ok ? 'pass' : 'fail',
+          tree: repo.tree,
+        })
+      }
+      // Said on a pass too: an audit that fails and passes with nothing it depends on changed is unreliable
+      const before = standing.failedBefore.get(bench.id)
+      const failedBefore =
+        before === undefined
+          ? ''
+          : `failed on ${ranOn(before)}, nothing it depends on differs: ${before.detail}`
       // On a pass, bytes show beside their budgets, so the headroom left is visible
       const headroom =
         bench.surface === null && result.sample !== undefined
@@ -511,10 +605,11 @@ export const runCheck = async (
           : ''
       say({
         detail: ok
-          ? [headroom, retried].filter(Boolean).join('; ')
+          ? [headroom, retried, failedBefore].filter(Boolean).join('; ')
           : [
               ...result.problems,
               ...(result.sample?.notes ?? []),
+              ...(failedBefore === '' ? [] : [failedBefore]),
               `screenshot: ${path.join(artifactDir, 'screen.png')}`,
             ].join('\n'),
         ms: Date.now() - t,
@@ -523,12 +618,12 @@ export const runCheck = async (
       })
     }
     // `jobs` audits at a time, each in its own browser context and one of the machine's browser slots (lock.ts);
-    // none starts after a failure. Timing audits come last, with the machine to themselves
+    // none starts once FAULTS have failed. Timing audits come last, with the machine to themselves
     const queue = benches.filter((b) => b.surface !== null && b.timing !== true)
     const timed = benches.filter((b) => b.surface !== null && b.timing === true)
     const worker =
       (from: Benchmark[], slotted: boolean) => async (): Promise<void> => {
-        for (let b = from.shift(); b && !failed(); b = from.shift()) {
+        for (let b = from.shift(); b && failures() < FAULTS; b = from.shift()) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- each worker takes the next audit when it is free
           const release = slotted ? await holdSlot(repo, opts.log) : null
           try {
@@ -547,7 +642,7 @@ export const runCheck = async (
         await measureOne(b)
       }
       await Promise.all(Array.from({ length: opts.jobs }, worker(queue, true)))
-      if (timed.length > 0 && !failed()) {
+      if (timed.length > 0 && failures() < FAULTS) {
         const t = Date.now()
         const release = await holdMachine(
           repo,
@@ -565,6 +660,12 @@ export const runCheck = async (
           release()
         }
       }
+      const left = benches.length - steps.filter((s) => ids.has(s.name)).length
+      if (left > 0) {
+        process.stdout.write(
+          `stopped at ${failures()} failures: ${left} audits not run\n`
+        )
+      }
       process.stdout.write(
         `screenshots: ${storeDir(repo, 'bench', 'runs', runId)}\n`
       )
@@ -575,14 +676,14 @@ export const runCheck = async (
   }
   await phases()
 
-  // A pass must have run everything it claims: every expected step exactly once (a run that skipped the audits,
-  // whatever the reason, is not a pass)
+  // A pass must have run everything it claims: every expected step not kept, exactly once (a run that skipped the
+  // audits, whatever the reason, is not a pass)
   if (!failed()) {
     const expected = [
       ...(stamped ? ['evaluator untouched by app changes', ...STATIC] : []),
       'audit list matches the router',
       'build',
-      ...selected.map((b) => b.id),
+      ...selected.map((b) => b.id).filter((id) => !standing.kept.has(id)),
     ]
     const ran = steps.map((s) => s.name)
     const missing = expected.filter(
@@ -613,11 +714,11 @@ export const runCheck = async (
       kind: 'check',
       repo: 'synbox',
       schema: 'harness/verdict@1',
-      scope: scopeOf(selection, exact.length),
+      scope: scopeOf(selection, standing.kept, exact.length),
       sha: repo.sha,
       status,
       steps,
-      summary: summaryOf(steps, selection, exact.length),
+      summary: summaryOf(steps, selection, standing.kept, exact.length),
       tree: repo.tree,
       wallMs,
     }

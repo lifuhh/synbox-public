@@ -16,6 +16,9 @@
 // of the shell it observes (BenchScope › shell: the timing audits of the player, which measure the stage, not the
 // top bar's menus) runs for a shell change only inside that part. The frame (entry, router, root layout) and
 // stylesheets still reach everything. What a scoped check skips, the release's `check --full` still runs.
+//
+// The same rule says which audits another tree's pass still stands for (passes.ts): those the diff between the two
+// trees doesn't reach.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -27,6 +30,7 @@ import { changedExports } from './exports'
 import { isRecord } from './json'
 import { isDocs } from './reuse'
 import type { Repo } from './store'
+import { changedAudits } from './suite-diff'
 import type { Benchmark } from './types'
 
 const STAGING = 'origin/staging'
@@ -425,6 +429,7 @@ export interface Selection {
 }
 
 export interface Changed {
+  /** What the diff is taken from: a commit or a tree */
   base: string
   files: string[]
   /** For a changed module that exists on both sides, the exports the change can alter (exports.ts); a file
@@ -432,12 +437,11 @@ export interface Changed {
   exports?: Map<string, Set<string> | 'all'>
 }
 
-/** Files the working tree changes against its merge base with staging: committed, uncommitted and untracked */
-export const changedFiles = (repo: Repo): Changed => {
-  const base = git(repo.top, 'merge-base', 'HEAD', STAGING)
+/** Files the working tree changes against `base`, a commit or a tree: committed, uncommitted and untracked */
+export const changedSince = (repo: Repo, base: string): Changed => {
   const files = [
     ...new Set([
-      ...lines(git(repo.top, 'diff', '--name-only', base)),
+      ...lines(git(repo.top, 'diff', '--no-renames', '--name-only', base)),
       ...lines(git(repo.top, 'ls-files', '--others', '--exclude-standard')),
     ]),
   ].toSorted()
@@ -457,6 +461,10 @@ export const changedFiles = (repo: Repo): Changed => {
   }
   return { base, exports, files }
 }
+
+/** The branch's own diff: against its merge base with staging */
+export const changedFiles = (repo: Repo): Changed =>
+  changedSince(repo, git(repo.top, 'merge-base', 'HEAD', STAGING))
 
 /**
  * The diff as the files whose behaviour it can change: a module whose change alters only some exports is replaced
@@ -535,7 +543,39 @@ interface Affects {
   /** harness files, each with the benchmarks it is part of (empty: none) */
   harness: string[]
   budgets: string[]
+  /** suite.ts changed: the probes whose audits it now defines differently */
+  suite: Set<string>
   notes: string[]
+}
+
+const SUITE_FILE = 'harness/bench/suite.ts'
+
+/** suite.ts, placed by the audits whose definitions the change alters; all of them when that can't be told */
+const placeSuite = (
+  out: Affects,
+  top: string,
+  base: string,
+  probes: string[]
+): void => {
+  let before = ''
+  try {
+    before = git(top, 'show', `${base}:${SUITE_FILE}`)
+  } catch {
+    // No such file at the base: every audit is new
+  }
+  const changed = changedAudits(
+    before,
+    readFileSync(path.join(top, SUITE_FILE), 'utf-8'),
+    probes
+  )
+  if (changed === 'all') {
+    out.everything ??= `${SUITE_FILE}: which audits the change alters can't be told`
+    return
+  }
+  out.suite = changed
+  out.notes.push(
+    `${SUITE_FILE}: defines the audits of ${changed.size === 0 ? 'no probe' : [...changed].map((p) => path.basename(p, '.ts')).join(', ')} differently`
+  )
 }
 
 /** A harness file: a budget line, the route list, or part of the bench (placed against probes later) */
@@ -543,10 +583,13 @@ const placeHarness = (
   file: string,
   out: Affects,
   top: string,
-  base: string
+  base: string,
+  probes: string[]
 ): void => {
   if (file === 'harness/budgets.json') {
     out.budgets = budgetChanges(top, base)
+  } else if (file === SUITE_FILE) {
+    placeSuite(out, top, base, probes)
   } else if (file === 'harness/routes.json') {
     out.everything ??= `${file}: the list of routes the audits visit`
   } else if (file.startsWith('harness/bench/') && !NOT_AUDITED.test(file)) {
@@ -582,7 +625,8 @@ const affects = (
   repo: Repo,
   base: string,
   files: string[],
-  map: () => PageMap
+  map: () => PageMap,
+  probes: string[]
 ): Affects => {
   const out: Affects = {
     budgets: [],
@@ -591,18 +635,29 @@ const affects = (
     notes: [],
     routes: new Map(),
     shell: [],
+    suite: new Set(),
   }
   for (const file of files) {
     if (isDocs(file) || NO_PAGE.test(file)) {
       continue
     }
     if (file.startsWith('harness/')) {
-      placeHarness(file, out, repo.top, base)
+      placeHarness(file, out, repo.top, base, probes)
     } else if (!file.startsWith('src/')) {
       out.everything ??= `${file}: the build, or what serves it, reads it`
     } else if (existsSync(path.join(repo.top, file))) {
-      // A deleted file is skipped: whatever imported it changed too, and is placed on its own
       placeSource(file, map(), out)
+    } else {
+      // Whatever imported a deleted file changed too, and is placed on its own, unless another file now answers to
+      // its name (x.ts beside x.tsx)
+      const heir = resolve(
+        repo.top,
+        file,
+        `./${path.basename(file).replace(/\.[a-z]+$/u, '')}`
+      )
+      if (heir !== null) {
+        placeSource(heir, map(), out)
+      }
     }
   }
   if (out.routes.size > 0 && map().unmapped.length > 0) {
@@ -631,6 +686,9 @@ const benchWhy = (
   }
   if (hit.budgets.includes(b.id)) {
     return 'its budget changed'
+  }
+  if (hit.suite.has(scope.probe)) {
+    return `its definition changed: ${SUITE_FILE}`
   }
   const probeHit = hit.harness.find((f) => ofProbe(scope.probe).has(f))
   if (probeHit !== undefined) {
@@ -707,7 +765,14 @@ export const selectBenches = (
     let pages: PageMap | null = null
     const map = () => (pages ??= pageMap(repo.top, opts.audited, graph))
     const narrowed = narrow(repo.top, changed, map, graph)
-    const hit = affects(repo, changed.base, narrowed.files, map)
+    const probes = [
+      ...new Set(
+        benches.flatMap((b) =>
+          b.scope === undefined || b.scope === 'always' ? [] : [b.scope.probe]
+        )
+      ),
+    ]
+    const hit = affects(repo, changed.base, narrowed.files, map, probes)
     hit.notes.unshift(...narrowed.notes)
     if (hit.everything !== null) {
       return all([hit.everything, ...hit.notes], base)
@@ -736,14 +801,7 @@ export const selectBenches = (
       probeFiles.set(probe, found)
       return found
     }
-    const probes = [
-      ...new Set(
-        benches.flatMap((b) =>
-          b.scope === undefined || b.scope === 'always' ? [] : [b.scope.probe]
-        )
-      ),
-    ]
-    // A bench file in no probe is the check itself (suite, server, build, check, this file): everything runs
+    // A bench file in no probe is the check itself (server, build, check, this file): everything runs
     for (const file of hit.harness) {
       if (!probes.some((p) => ofProbe(p).has(file))) {
         return all(
