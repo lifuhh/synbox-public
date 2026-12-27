@@ -182,7 +182,7 @@ const AppRouter = ({ children }: { children: ReactNode }) => {
         const from = asked.current
         const to = { action, location }
         asked.current = to
-        rememberTab(from.location, location)
+        rememberTab(from.location, location, action)
         const samePage = from.location.pathname === location.pathname
         if (!samePage) {
           rememberScroll(
