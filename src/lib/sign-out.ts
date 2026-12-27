@@ -1,7 +1,8 @@
-import { getDefaultStore } from 'jotai'
+import { atom, getDefaultStore } from 'jotai'
 
 import { toast } from '@/components/ui/use-toast'
 import { reloadStoredStyleAtom } from '@/context/atoms'
+import { seenAccount } from '@/lib/account-state'
 import { accountNow, endSession } from '@/lib/auth'
 import { getGenerationState } from '@/lib/generation/store'
 import { libraryOutboxAtom } from '@/lib/library/store'
@@ -40,13 +41,21 @@ const tellUnstarted = (count: number) => {
   }
 }
 
+const waitingSongs = () =>
+  getGenerationState().jobs.filter(
+    ({ mirror, status }) => status.kind === 'waiting' && mirror !== true
+  ).length
+
 const leave = async () => {
-  const account = accountNow()
-  if (account.state !== 'user') {
+  // Who the page shows, also where /api/me has not answered yet
+  const shown = seenAccount(accountNow())
+  if (shown.state !== 'user') {
     return
   }
   const sent = await sendChanges()
-  if (accountNow().state !== 'user') {
+  // Asked anew by the send
+  const account = accountNow()
+  if (account.state === 'expired' || account.state === 'guest') {
     // The session had run out: what is unsent waits here for the account
     refuse(
       'Already Signed Out',
@@ -54,32 +63,47 @@ const leave = async () => {
     )
     return
   }
+  if (
+    account.state === 'user' &&
+    shown.me !== null &&
+    shown.me.user.id !== account.me.user.id
+  ) {
+    // Another tab signed in to another account: the press was not for that one
+    refuse(
+      'Account Changed',
+      'You’re on another account now. To leave it, sign out again'
+    )
+    return
+  }
   // What clears the device is at hand before the session ends, or it could end with everything still here
-  if (!(sent && (await loadForgetting()) && (await endSession()))) {
+  if (
+    account.state === 'unknown' ||
+    !(sent && (await loadForgetting()) && (await endSession()))
+  ) {
     refuse('Couldn’t Sign Out', 'Check your connection and try again')
     return
   }
-  const unstarted = getGenerationState().jobs.filter(
-    ({ mirror, status }) => status.kind === 'waiting' && mirror !== true
-  ).length
+  const waiting = waitingSongs()
   await forgetInEveryTab(account.me.user.id)
-  tellUnstarted(unstarted)
+  tellUnstarted(waiting - waitingSongs())
 }
 
-let leaving = false
+// While a press is on its way: on a slow line the send takes seconds
+export const signingOutAtom = atom(false)
 
 // The one way an account's things leave this device by choice; a session that ends on its own keeps them. Nothing is
 // cleared until the account has the changes made here and the server has ended the session
 export const signOut = async () => {
-  if (leaving) {
+  const store = getDefaultStore()
+  if (store.get(signingOutAtom)) {
     return
   }
-  leaving = true
+  store.set(signingOutAtom, true)
   // What the last press said no longer holds
   refusal?.dismiss()
   try {
     await leave()
   } finally {
-    leaving = false
+    store.set(signingOutAtom, false)
   }
 }

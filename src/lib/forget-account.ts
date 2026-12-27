@@ -3,7 +3,8 @@ import { getDefaultStore } from 'jotai'
 
 import { getPlayback } from '@/components/player-stage/playback-session'
 import { reloadStoredStyleAtom } from '@/context/atoms'
-import { forgetAccount } from '@/lib/auth'
+import { seenAccount } from '@/lib/account-state'
+import { accountNow, forgetAccount } from '@/lib/auth'
 import { forgetGenerations } from '@/lib/generation/store'
 import { libraryOwnerAtom } from '@/lib/library/store'
 import { forgetPlace } from '@/lib/listening/song-hold'
@@ -87,20 +88,22 @@ const emptyCaches = async () => {
   )
 }
 
-// Of what this device holds, the account's: whether the library is, and everything else with it, and which
-// settings (null when they aren't its). What a guest or another account has here since is not
+// The account, and which of the things on this device are its: whether the library is, and everything else with it, and
+// which settings (null when they aren't its). What a guest or another account has here since is not
 export interface Leaving {
+  account: string
   library: boolean
   prefs: string[] | null
 }
 
 export const leavingWith = (userId: string): Leaving => ({
+  account: userId,
   library: getDefaultStore().get(libraryOwnerAtom) === userId,
   prefs: prefsOwner() === userId ? ownersPrefs() : null,
 })
 
 // Run in every open tab: each holds its own copy in memory, and its own session. The song playing goes on
-export const forgetThings = async ({ library, prefs }: Leaving) => {
+export const forgetThings = async ({ account, library, prefs }: Leaving) => {
   const store = getDefaultStore()
   if (library) {
     forgetLastData()
@@ -114,6 +117,11 @@ export const forgetThings = async ({ library, prefs }: Leaving) => {
     })
   }
   if (!library) {
+    // Someone else's library stays, but a page that shows the account must not go on showing it signed in
+    const seen = seenAccount(accountNow())
+    if (seen.state === 'user' && seen.me?.user.id === account) {
+      await forgetAccount()
+    }
     return
   }
   const { going } = getPlayback()

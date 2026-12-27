@@ -227,7 +227,7 @@ test('another open tab clears its own copy when one tab learns it', async () => 
   await visit(null, () => Response.json({ deleted: false }))
   const other = new BroadcastChannel('synbox-forget-account')
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin
-  other.postMessage({ library: true, prefs: ['lyricsTheme'] })
+  other.postMessage({ account: 'mine', library: true, prefs: ['lyricsTheme'] })
   await cleared('favorites')
   other.close()
 
@@ -236,7 +236,11 @@ test('another open tab clears its own copy when one tab learns it', async () => 
 })
 
 // Signs `mine` out of a Worker where `session` is signed in and the call `fails` gets no answer
-const pressSignOut = async (session: string | null, fails: string) => {
+const pressSignOut = async (
+  session: string | null,
+  fails: string,
+  answered = true
+) => {
   const calls: string[] = []
   let user = session
   vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
@@ -262,7 +266,9 @@ const pressSignOut = async (session: string | null, fails: string) => {
   // The page the press is on, drawn while the session was there
   const { queryClient } = await import('./react-query/query-client')
   const { QUERY_KEYS } = await import('./react-query/query-keys')
-  queryClient.setQueryData([QUERY_KEYS.GET_ME], { user: ACCOUNT })
+  if (answered) {
+    queryClient.setQueryData([QUERY_KEYS.GET_ME], { user: ACCOUNT })
+  }
   const { signOut } = await import('./sign-out')
   await signOut()
   return calls
@@ -300,6 +306,60 @@ test.each([
   expect(toasts).toEqual([
     session === null ? 'Already Signed Out' : 'Couldn’t Sign Out',
   ])
+})
+
+test('Sign Out leaves another account alone when a tab signed in to it since', async () => {
+  const calls = await pressSignOut('theirs', 'none')
+
+  expect(calls).not.toContain('POST /api/auth/sign-out')
+  // The settings are the other account's by now, as signing in to it makes them
+  expect(held(localStorage)).toEqual(
+    expect.arrayContaining(['libraryOutbox', 'listeningQueue', 'offlineMine'])
+  )
+  expect(localStorage.getItem('favorites')).toContain(SONG.videoId)
+  expect(toasts).toEqual(['Account Changed'])
+})
+
+test('Sign Out before the account check has answered says it can’t', async () => {
+  localStorage.setItem('synboxLastMe', JSON.stringify({ user: ACCOUNT }))
+  const calls = await pressSignOut('mine', 'GET /api/me', false)
+
+  expect(calls).not.toContain('POST /api/auth/sign-out')
+  expect(localStorage.getItem('favorites')).toContain(SONG.videoId)
+  expect(toasts).toEqual(['Couldn’t Sign Out'])
+})
+
+test('Sign Out shows nobody signed in, whoever the library belongs to', async () => {
+  localStorage.setItem('libraryOwner', '"theirs"')
+  localStorage.removeItem('libraryOutbox')
+  await pressSignOut('mine', 'none')
+
+  const { accountNow } = await import('./auth')
+  expect(accountNow()).toEqual({ state: 'expired' })
+  expect(localStorage.getItem('synboxLastMe')).toBe(null)
+  // The other account's library is not this one's to clear
+  expect(localStorage.getItem('favorites')).toContain(SONG.videoId)
+  expect(localStorage.getItem('lyricsTheme')).toBe(null)
+})
+
+test('another tab shows nobody signed in too, whoever the library belongs to', async () => {
+  localStorage.setItem('libraryOwner', '"theirs"')
+  await visit(ACCOUNT, deleted)
+  const { accountNow } = await import('./auth')
+  const other = new BroadcastChannel('synbox-forget-account')
+  // Someone else leaving is not this tab's account leaving
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin
+  other.postMessage({ account: 'someone', library: false, prefs: null })
+  await settle()
+  expect(accountNow().state).toBe('user')
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin
+  other.postMessage({ account: 'mine', library: false, prefs: null })
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(accountNow().state).not.toBe('user')
+    })
+  })
+  other.close()
 })
 
 test('Sign Out says how many songs had not started', async () => {

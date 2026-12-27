@@ -1,3 +1,4 @@
+import { useAtomValue } from 'jotai'
 import {
   CircleQuestionMarkIcon,
   EllipsisVerticalIcon,
@@ -7,7 +8,6 @@ import {
   MessageSquareIcon,
   MicVocalIcon,
   ShieldIcon,
-  LogOutIcon,
   MonitorDownIcon,
   SparklesIcon,
   UserIcon,
@@ -16,6 +16,7 @@ import { lazy, Suspense, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { SignOutLabel } from '@/components/account/sign-out-label'
 import {
   GENERATED_SONGS_PATH,
   useShowGenerated,
@@ -49,7 +50,7 @@ import type { SignedInMe } from '@/lib/auth'
 import { WRITE_HINTS } from '@/lib/feedback'
 import { useInstallMethod } from '@/lib/pwa'
 import { newTabHandlers } from '@/lib/selectable-links'
-import { signOut } from '@/lib/sign-out'
+import { signingOutAtom, signOut } from '@/lib/sign-out'
 import { useWhatsNew, whatsNewPath } from '@/lib/whats-new'
 import { cn } from '@/utils/cn'
 
@@ -139,7 +140,7 @@ const SignInButton = () => {
 
 // The account button, or for a guest the More button beside Sign In. Until the session check answers it shows
 // what this browser had last time (the account button with the picture it had, or Sign In), and fades over only
-// when the answer turns out different
+// when the answer turns out different. Sign Out closes the menu it was pressed in, so this shows it on its way
 const ProfileTrigger = ({
   signedIn,
   image,
@@ -147,6 +148,7 @@ const ProfileTrigger = ({
   signedIn: boolean
   image: string | null
 }) => {
+  const signingOut = useAtomValue(signingOutAtom)
   const slot = signedIn ? 'account' : 'guest'
   const [shownSlot, setShownSlot] = useState(slot)
   return (
@@ -163,13 +165,26 @@ const ProfileTrigger = ({
       }}>
       {slot === 'account' ? (
         <DropdownMenuTrigger asChild>
-          <Button variant='toolbar' size='icon' {...newTabHandlers('/you')}>
-            <UserAvatar
-              className='size-6'
-              src={image === '' ? null : image}
-              fallback={<UserIcon className='size-5 shrink-0' />}
-            />
-            <span className='sr-only'>Account</span>
+          <Button
+            variant='toolbar'
+            size='icon'
+            aria-busy={signingOut || undefined}
+            {...newTabHandlers('/you')}>
+            {signingOut ? (
+              <LoaderCircleIcon
+                aria-hidden
+                className='size-5 shrink-0 motion-safe:animate-spin'
+              />
+            ) : (
+              <UserAvatar
+                className='size-6'
+                src={image === '' ? null : image}
+                fallback={<UserIcon className='size-5 shrink-0' />}
+              />
+            )}
+            <span className='sr-only'>
+              {signingOut ? 'Account, Signing Out…' : 'Account'}
+            </span>
           </Button>
         </DropdownMenuTrigger>
       ) : (
@@ -319,8 +334,7 @@ const ProfileButtonDropdown = () => {
                 onClick={() => {
                   void signOut()
                 }}>
-                <LogOutIcon className='mr-2 size-5 shrink-0' />
-                <span>Sign Out</span>
+                <SignOutLabel iconClassName='mr-2' />
               </DropdownMenuItem>
             </>
           ) : null}
