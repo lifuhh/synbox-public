@@ -174,6 +174,22 @@ test('a session that became another account’s since the last check is sent not
   expect(kept('lyricsTheme')).toBe(null)
 })
 
+test('settings changed before the account’s first sync got through are its own too', async () => {
+  vi.stubGlobal('fetch', async () => {
+    await Promise.resolve()
+    return new Response(null, { status: 503 })
+  })
+  await visit(me('first'))
+  setHere('lyricsTheme', 'first')
+  leave()
+
+  const sent = serve(me('second'), {})
+  await visit(me('second'))
+
+  expect(sent).toEqual([])
+  expect(kept('lyricsTheme')).toBe(null)
+})
+
 test('the sign-in check asked again while a sync waits on it: the sync goes on with the newer answer', async () => {
   serve(me('mine'), {})
   const answer = globalThis.fetch

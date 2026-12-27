@@ -64,14 +64,26 @@ const writeOthers = (keys: string[]) => {
   }
 }
 
+const setOwner = (userId: string) => {
+  try {
+    localStorage.setItem(OWNER_KEY, userId)
+  } catch {
+    // Storage full or blocked: the next claim notes it
+  }
+}
+
 // Notes whether the owner made this change. An account known only by its cookie counts as the owner: a wrong guess
 // then keeps a setting from the next account rather than hand it over
 const noteWhoChanged = (key: string) => {
+  const seen = seenAccount(accountNow())
   const owner = prefsOwner()
   if (owner === null) {
+    // Its first sync hasn't got through yet; what it changes is its own all the same
+    if (seen.state === 'user' && seen.me !== null) {
+      setOwner(seen.me.user.id)
+    }
     return
   }
-  const seen = seenAccount(accountNow())
   const byOwner = seen.state === 'user' && (seen.me?.user.id ?? owner) === owner
   const others = readOthers().filter((other) => other !== key)
   writeOthers(byOwner ? others : [...others, key])
