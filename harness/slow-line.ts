@@ -99,32 +99,31 @@ const watch = ({ picture, random }: { picture: string; random: number }) => {
   if (!isSecureContext) {
     crypto.randomUUID = () => '00000000-0000-4000-8000-000000000000'
   }
-  // The first picture marked, by address: on a slow line the row moves on (after 6 s) before it is in, and takes the mark
-  // with it. The load then never ended (2026-12-26, WebKit)
-  let marked: string | null = null
-  new MutationObserver(() => {
-    const first = document.querySelector(picture)
+  let first: Element | null = null
+  const take = ({ target }: Event) => {
     if (
-      marked === null &&
-      first instanceof HTMLImageElement &&
-      first.src !== ''
+      window.__picture === undefined &&
+      target instanceof HTMLImageElement &&
+      (target === first || target.matches(picture))
     ) {
-      marked = first.src
+      window.__picture = { at: performance.now(), url: target.currentSrc }
     }
-  }).observe(document, { attributes: true, childList: true, subtree: true })
-  document.addEventListener(
-    'load',
-    ({ target }) => {
-      if (
-        window.__picture === undefined &&
-        target instanceof HTMLImageElement &&
-        (target.matches(picture) || target.src === marked)
-      ) {
-        window.__picture = { at: performance.now(), url: target.currentSrc }
-      }
-    },
-    true
-  )
+  }
+  document.addEventListener('load', take, true)
+  // The first one is listened to itself as well. The row drops its first song's picture once it is five songs on, and
+  // the load of a picture out of the page never reaches the document
+  const watcher = new MutationObserver(() => {
+    first = document.querySelector(picture)
+    if (first !== null) {
+      watcher.disconnect()
+      first.addEventListener('load', take)
+    }
+  })
+  watcher.observe(document, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+  })
 }
 
 const SURFACES: Record<Engine, Surface> = {
