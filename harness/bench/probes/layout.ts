@@ -69,6 +69,8 @@ export type Step =
   | { press: Control }
   /** Moves the mouse onto it, at `at` from its top-left corner when given (else its centre) */
   | { hover: Control; at?: { x: number; y: number } }
+  /** Brings a control that is further down the page to the middle of the screen */
+  | { scrollTo: Control }
   /** Presses a text field, which must then hold focus */
   | { focus: Control }
   /** Types into the focused field, replacing what it held; `paste` puts it in at once, as a paste does */
@@ -318,29 +320,38 @@ const adminTab = (name: string, views: string[]): OpenedState => ({
   views,
 })
 
-/** Contact Me and Send Feedback, for a guest and for an account, each opened by `ways` (the presses before its own) */
+/**
+ * Contact Me and Send Feedback, for a guest and for an account. `guest` and `account` are the presses before their own:
+ * a menu's item, or a row of the page
+ */
 const writeStates = (
-  ways: { account: Step[]; guest: Step[]; role: 'button' | 'menuitem' },
+  {
+    account,
+    guest,
+    role,
+  }: { account: Step[]; guest: Step[]; role: 'button' | 'menuitem' },
   views: string[]
 ): OpenedState[] => {
   const opened = (name: string): Step[] => [
-    { press: { name, role: ways.role } },
+    // The You tab's rows are under the fold on a phone on its side
+    ...(role === 'button' ? [{ scrollTo: { name, role } }] : []),
+    { press: { name, role } },
     { shows: { name, role: 'dialog' } },
   ]
   return [
     // A guest's: the owner's address to copy
-    { name: 'contact', steps: [...ways.guest, ...opened('Contact Me')], views },
+    { name: 'contact', steps: [...guest, ...opened('Contact Me')], views },
     {
       // An account's: the form, with the field iOS must not zoom into
       name: 'contact-form',
       signedIn: true,
-      steps: [...ways.account, ...opened('Contact Me')],
+      steps: [...account, ...opened('Contact Me')],
       views,
     },
     {
       // A guest's: always anonymous, a note where an account's checkbox goes
       name: 'feedback',
-      steps: [...ways.guest, ...opened('Send Feedback')],
+      steps: [...guest, ...opened('Send Feedback')],
       views,
     },
     {
@@ -348,7 +359,7 @@ const writeStates = (
       // a phone)
       name: 'feedback-form',
       signedIn: true,
-      steps: [...ways.account, ...opened('Send Feedback')],
+      steps: [...account, ...opened('Send Feedback')],
       views,
     },
   ]
@@ -463,7 +474,6 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
       BROWSER_VIEWS
     ),
   ],
-  '/you': writeStates({ account: [], guest: [], role: 'button' }, APP_VIEWS),
   '/search': [
     {
       name: 'typed',
@@ -633,6 +643,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
       views: ['safari-portrait'],
     },
   ],
+  '/you': writeStates({ account: [], guest: [], role: 'button' }, APP_VIEWS),
 }
 
 /** How long the player's phase and its lyric line must hold before the audit takes them as settled */
@@ -1224,6 +1235,9 @@ const stepName = (step: Step): string => {
   if ('hover' in step) {
     return `hover ${controlName(step.hover)}`
   }
+  if ('scrollTo' in step) {
+    return `scroll to ${controlName(step.scrollTo)}`
+  }
   if ('focus' in step) {
     return `focus ${controlName(step.focus)}`
   }
@@ -1340,20 +1354,22 @@ const notShown = (el: Element): string => {
   return opacity > 0.5 ? '' : `faded out (opacity ${opacity.toFixed(2)})`
 }
 
+const locate = (page: Page, c: Control): Locator => {
+  if ('bench' in c) {
+    return page.locator(`[data-bench="${c.bench}"]`)
+  }
+  return 'attr' in c
+    ? page.locator(`[${c.attr}]`)
+    : page.getByRole(c.role, { exact: true, name: c.name })
+}
+
 /** The one on-screen match of a control, waited for; none, or more than one, fails the audit and says which */
 const onScreen = async (
   page: Page,
   c: Control,
   waitMs = STEP_TIMEOUT_MS
 ): Promise<Locator> => {
-  let all: Locator
-  if ('bench' in c) {
-    all = page.locator(`[data-bench="${c.bench}"]`)
-  } else if ('attr' in c) {
-    all = page.locator(`[${c.attr}]`)
-  } else {
-    all = page.getByRole(c.role, { exact: true, name: c.name })
-  }
+  const all = locate(page, c)
   const deadline = Date.now() + waitMs
   for (;;) {
     const shown: Locator[] = []
@@ -1437,6 +1453,15 @@ const openState = async (
       } else if ('shows' in step) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- steps run in order
         await onScreen(page, step.shows)
+      } else if ('scrollTo' in step) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- steps run in order
+        await locate(page, step.scrollTo).evaluate(
+          (el) => {
+            el.scrollIntoView({ behavior: 'instant', block: 'center' })
+          },
+          undefined,
+          { timeout: STEP_TIMEOUT_MS }
+        )
       } else if ('hover' in step) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- steps run in order
         const l = await onScreen(page, step.hover)
