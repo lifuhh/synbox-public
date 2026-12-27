@@ -23,7 +23,11 @@
 //   the page would take one, which hid that a view transition took none), doesn't end on Home.
 //   And You tapped as Home appears on Back from a song, twice: the page change still being drawn took that one too.
 //   And You tapped with the Gallery's title behind the tab bar.
-// - tabFreezeMs: the longest the screen went without a frame after a tap on a tab, the median of the three.
+// - tabFreezeMs: the longest the screen went without a frame after a tap on a tab, the median of three rounds of You and Home.
+//   A busy machine draws late too, so a tap over FREEZE_MS says something only when the page's main thread itself worked
+//   for that long (engines/thread-clock.ts); any other round is made again, up to FREEZE_TRIES in all. A page that holds the
+//   screen without working (a browser taking its pictures for a view transition) does it on every tap, so it never
+//   gets its three: no sample, which fails as well.
 //
 // Each time Home must come back as it was left (lostPlaces, once per time): its own scroll, the charts' and the song in
 // the middle of the Recommendations row.
@@ -36,8 +40,15 @@
 // - A song opened from Home scrolled past its field, Back, Home scrolled to its top: the field shows.
 // - Words typed in Home's field, then Enter: focus is on the Search page.
 //
-// Rules on widths only, none on how far a frame moves, so a late frame on a loaded machine never fails them. A bar
-// that didn't go small on the way in measured nothing: an error, not a pass.
+// Rules on widths only, none on how far a frame moves. A bar that didn't go small on the way in measured nothing: an
+// error, not a pass.
+//
+// On a machine that draws late:
+// - a recording lasts RECORD_MS of drawn time, a gap between two frames counting LATE_GAP_MS at most: 15 frames in 1.2 s
+//   ended before the bar had begun to move (2026-12-26);
+// - a pill that crossed over inside a stall (probes/motion.ts › `stallLimit`) was not seen, not a jump: the changes are
+//   recorded again, REDOS times at most, and each judged on its first recording where no stall explains a fault;
+// - what a tap should lead to is looked for until it is there, CATCH_UP_MS at most: a lost tap never gets there.
 
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -45,16 +56,28 @@ import path from 'node:path'
 import type { Page } from 'playwright'
 
 import { PWA_PORTRAIT, open } from '../engines/browser'
+import {
+  mainThreadByWork,
+  watchThread,
+  workBetween,
+  workRange,
+} from '../engines/thread-clock'
+import type { ThreadClock } from '../engines/thread-clock'
 import type { BenchContext, Sample } from '../types'
 import { pageAt } from './layout'
+import { REDOS, stallLimit } from './motion'
 
 const NOISE_PX = 0.5
 /** WebKit rounds a tab's box to half a pixel and the pill's to a third */
 const PILL_LANDING_PX = 1
 const RECORD_MS = 1200
+const LATE_GAP_MS = 50
+/** However few frames come, a recording ends */
+const RECORD_MOST_MS = 8000
+const CATCH_UP_MS = 6000
 /** Places the pill is seen at between two tabs: a cross-fade has none, and a slide under load keeps a few of its 14 */
 const PILL_FRAMES = 2
-const LIMIT_MS = 90_000
+const LIMIT_MS = 150_000
 /** A page's content counts as there from this opacity on */
 const WHOLE = 0.95
 /** Smaller than this share of its full width counts as small (globals.css › --tab-compact is 0.78) */
@@ -64,6 +87,9 @@ const SCROLL_STEP_PX = 60
 /** A quick second tap: a page change was still being drawn */
 const QUICK_TAP_MS = 100
 const TAB_RUNS = 3
+/** The budget of tabFreezeMs (budgets.json): a longer gap is looked into */
+const FREEZE_MS = 100
+const FREEZE_TRIES = 9
 const SONG_RUNS = 2
 
 export const DOCK_NAV_FINDINGS = [
@@ -123,6 +149,28 @@ const judgePill = (frames: DockFrame[], full: number): string | null => {
     : null
 }
 
+/**
+ * The longest gap between two frames, over the stall limit, that a pill found at fault moved across; null when there is
+ * none, or nothing is wrong with what was seen
+ */
+export const pillStall = (frames: DockFrame[], full: number): number | null => {
+  if (judgePill(frames, full) === null) {
+    return null
+  }
+  const limit = stallLimit(frames.map((f) => f.t))
+  const gaps = frames.flatMap((f, i) => {
+    const prev = frames[i - 1]
+    return prev !== undefined &&
+      prev.pill !== null &&
+      f.pill !== null &&
+      f.t - prev.t > limit &&
+      Math.abs(f.pill - prev.pill) * full > NOISE_PX
+      ? [f.t - prev.t]
+      : []
+  })
+  return gaps.length === 0 ? null : Math.max(...gaps)
+}
+
 /** One recorded page change against the rules above; `full` is the bar's width at rest */
 export const judgeDock = (
   frames: DockFrame[],
@@ -174,13 +222,17 @@ const record = async (
   act: () => Promise<void>
 ): Promise<DockFrame[]> => {
   const recording = page.evaluate(
-    async (ms) =>
+    async ({ lateGap, most, ms }) =>
       // oxlint-disable-next-line promise/avoid-new -- settles when the recording ends
       await new Promise<DockFrame[]>((resolve) => {
         const frames: DockFrame[] = []
         const start = performance.now()
+        let last = 0
+        let drawn = 0
         const tick = () => {
           const t = performance.now() - start
+          drawn += Math.min(t - last, lateGap)
+          last = t
           const bar = document.querySelector('[data-tab-nav]')
           if (bar !== null) {
             const box = bar.getBoundingClientRect()
@@ -200,7 +252,7 @@ const record = async (
               width: box.width,
             })
           }
-          if (t < ms) {
+          if (drawn < ms && t < most) {
             requestAnimationFrame(tick)
           } else {
             resolve(frames)
@@ -208,12 +260,37 @@ const record = async (
         }
         requestAnimationFrame(tick)
       }),
-    RECORD_MS
+    { lateGap: LATE_GAP_MS, most: RECORD_MOST_MS, ms: RECORD_MS }
   )
   await page.waitForTimeout(60)
   await act()
   return await recording
 }
+
+/** Whether `look` answers yes by CATCH_UP_MS */
+const comesTrue = async (page: Page, look: () => Promise<boolean>) => {
+  const deadline = performance.now() + CATCH_UP_MS
+  for (;;) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one look after the other
+    if (await look()) {
+      return true
+    }
+    if (performance.now() > deadline) {
+      return false
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one look after the other
+    await page.waitForTimeout(100)
+  }
+}
+
+const endsOn = async (page: Page, pathname: string) =>
+  await page
+    .waitForURL((url) => url.pathname === pathname, {
+      timeout: CATCH_UP_MS,
+      waitUntil: 'commit',
+    })
+    .then(() => true)
+    .catch(() => false)
 
 /** Scrolls the page down in steps a finger could make, until the bar has gone small */
 const scrollDown = async (page: Page, full: number) => {
@@ -344,30 +421,58 @@ const blankOf = async (page: Page, to: string): Promise<string | null> => {
   return await worst
 }
 
-/** The longest gap between two frames in the 700ms after a tap on a tab */
-const freezeOf = async (page: Page, to: string): Promise<number> => {
-  const longest = page.evaluate(
+interface Freeze {
+  /** The longest gap between two frames in the 700ms after the tap */
+  ms: number
+  /** What the page's main thread worked in it, at the least a slow core's time is worth; null where not known */
+  worked: number | null
+}
+
+const freezeOf = async (
+  page: Page,
+  to: string,
+  clock: ThreadClock | null
+): Promise<Freeze> => {
+  await clock?.read()
+  const watching = page.evaluate(
     async () =>
       // oxlint-disable-next-line promise/avoid-new -- settles when the watch ends
-      await new Promise<number>((resolve) => {
+      await new Promise<{ from: number; ms: number }>((resolve) => {
         const start = performance.now()
         let last = start
-        let max = 0
+        let longest = { from: start, ms: 0 }
         const tick = () => {
           const now = performance.now()
-          max = Math.max(max, now - last)
+          if (now - last > longest.ms) {
+            longest = { from: last, ms: now - last }
+          }
           last = now
           if (now - start < 700) {
             requestAnimationFrame(tick)
           } else {
-            resolve(max)
+            resolve({
+              from: performance.timeOrigin + longest.from,
+              ms: longest.ms,
+            })
           }
         }
         requestAnimationFrame(tick)
       })
   )
   await touchTab(page, to)
-  return await longest
+  const { from, ms } = await watching
+  const cores = workBetween((await clock?.read()) ?? [], from, from + ms)
+  return { ms, worked: cores === null ? null : workRange(cores, ms).least }
+}
+
+/** Whether a tap says how long the page holds the screen: it was quick, or slow by the page's own work */
+export const tells = ({ ms, worked }: Freeze): boolean =>
+  ms <= FREEZE_MS || (worked !== null && worked > FREEZE_MS)
+
+/** The page's main thread's clock; null where it can't be told from another page's */
+const clockOf = async (page: Page): Promise<ThreadClock | null> => {
+  const thread = await mainThreadByWork(page).catch(() => null)
+  return thread === null ? null : watchThread(thread)
 }
 
 /** Where Home stands: its scroll, the charts', and the song in the middle of the Recommendations row. `move` first
@@ -495,7 +600,9 @@ const fieldAfterSong = async (page: Page): Promise<number> => {
   })
   await arrive(page, '/')
   await homeTop(page)
-  return await opacityOf(page, '[data-page-content] input[data-search-key]')
+  const field = '[data-page-content] input[data-search-key]'
+  await comesTrue(page, async () => (await opacityOf(page, field)) >= 1)
+  return await opacityOf(page, field)
 }
 
 /** From Home: each case of the app answering to a page that was left */
@@ -529,8 +636,13 @@ const wrongPages = async (page: Page, full: number): Promise<string[]> => {
   })
   await touchTab(page, '/you')
   await page.waitForTimeout(1800)
-  const width = await barWidth(page)
-  if (width < full - NOISE_PX) {
+  if (
+    !(await comesTrue(
+      page,
+      async () => (await barWidth(page)) >= full - NOISE_PX
+    ))
+  ) {
+    const width = await barWidth(page)
     wrong.push(
       `You tapped while Home glided: the tab bar stays ${width.toFixed(1)} of ${full.toFixed(1)}px`
     )
@@ -581,9 +693,9 @@ const lostToTitle = async (page: Page): Promise<boolean> => {
   })
   await page.waitForTimeout(500)
   await touchTab(page, '/you')
-  await page.waitForTimeout(1000)
-  const lost = new URL(page.url()).pathname !== '/you'
+  const lost = !(await endsOn(page, '/you'))
   if (!lost) {
+    await arrive(page, '/you')
     await tapTab(page, '/')
     await arrive(page, '/')
   }
@@ -619,8 +731,7 @@ const lostAfterSong = async (page: Page): Promise<number> => {
         document.querySelector('[data-tab-nav] a[href="/you"]') !== null
     )
     await page.touchscreen.tap(you.x + you.width / 2, you.y + you.height / 2)
-    await page.waitForTimeout(1200)
-    if (new URL(page.url()).pathname !== '/you') {
+    if (!(await endsOn(page, '/you'))) {
       lost += 1
       await tapTab(page, '/you')
     }
@@ -632,11 +743,28 @@ const lostAfterSong = async (page: Page): Promise<number> => {
   return lost
 }
 
+/** From Home: You, then Home again, and how long each held the screen */
+const thereAndBack = async (page: Page, clock: ThreadClock | null) => {
+  const you = await freezeOf(page, '/you', clock)
+  await arrive(page, '/you')
+  const home = await freezeOf(page, '/', clock)
+  await arrive(page, '/')
+  return { home, you }
+}
+
+const freezeText = (freezes: { you: Freeze; home: Freeze }[]) => {
+  const of = ({ ms, worked }: Freeze) =>
+    `${Math.round(ms)}ms${ms <= FREEZE_MS || worked === null ? '' : ` (${Math.round(worked)} of work)`}`
+  return freezes
+    .map(({ home, you }) => `You ${of(you)}, Home ${of(home)}`)
+    .join('; ')
+}
+
 /** The tabs under a finger: whether a quick second tap counts, and how long each change holds the screen */
-const tabRuns = async (page: Page, full: number) => {
+const tabRuns = async (page: Page, full: number, clock: ThreadClock | null) => {
   let lostTaps = 0
   const lostPlaces: string[] = []
-  const freezes: { you: number; home: number }[] = []
+  const freezes: { you: Freeze; home: Freeze }[] = []
   /* oxlint-disable eslint/no-await-in-loop -- one tap after the other */
   for (let i = 0; i < TAB_RUNS; i += 1) {
     await scrollDown(page, full)
@@ -644,25 +772,34 @@ const tabRuns = async (page: Page, full: number) => {
     await page.waitForTimeout(QUICK_TAP_MS)
     await touchTab(page, '/')
     await page.waitForTimeout(1000)
-    if (new URL(page.url()).pathname !== '/') {
+    if (!(await endsOn(page, '/'))) {
       lostTaps += 1
       await tapTab(page, '/')
       await arrive(page, '/')
     }
     const left = await homePlaces(page, true)
-    const you = await freezeOf(page, '/you')
-    await arrive(page, '/you')
-    const home = await freezeOf(page, '/')
-    await arrive(page, '/')
-    freezes.push({ home, you })
+    freezes.push(await thereAndBack(page, clock))
     const back = await homePlaces(page)
     if (back !== left) {
       lostPlaces.push(`left at ${left}, came back at ${back}`)
     }
   }
+  // Both taps of a round must tell
+  const telling = () =>
+    freezes.filter(({ home, you }) => tells(home) && tells(you))
+  while (telling().length < TAB_RUNS && freezes.length < FREEZE_TRIES) {
+    freezes.push(await thereAndBack(page, clock))
+  }
   /* oxlint-enable eslint/no-await-in-loop */
-  const longest = freezes
-    .map(({ home, you }) => Math.max(home, you))
+  const told = telling()
+  if (told.length < TAB_RUNS) {
+    throw new Error(
+      `machine stalled, or a tab holds the screen without working: over ${FREEZE_MS}ms without a frame in ${freezes.length - told.length} of ${freezes.length} rounds (${freezeText(freezes)})`
+    )
+  }
+  const longest = told
+    .slice(0, TAB_RUNS)
+    .map(({ home, you }) => Math.max(home.ms, you.ms))
     .toSorted((a, b) => a - b)
   return {
     freezes,
@@ -672,8 +809,70 @@ const tabRuns = async (page: Page, full: number) => {
   }
 }
 
+/** The four page changes, each recorded; from Home at its top to You */
+const recordChanges = async (page: Page, full: number) => {
+  const recorded: Record<string, DockFrame[]> = {}
+  await scrollDown(page, full)
+  recorded['Home → You'] = await record(page, async () => {
+    await tapTab(page, '/you')
+  })
+  recorded['You → Home, put back at its place'] = await record(
+    page,
+    async () => {
+      await tapTab(page, '/')
+    }
+  )
+  await scrollDown(page, full)
+  recorded['Home → Search'] = await record(page, async () => {
+    await tapTab(page, '/search')
+  })
+  await tapTab(page, '/you')
+  await arrive(page, '/you')
+  await page
+    .locator('[data-page-content] a[href="/about"]:not([data-kept-hidden] *)')
+    .tap()
+  await arrive(page, '/about')
+  await scrollDown(page, full)
+  recorded['About → Back'] = await record(page, async () => {
+    await page.evaluate(() => {
+      history.back()
+    })
+  })
+  return recorded
+}
+
+/** Each change's first recording where no stall hid the pill's way */
+const changesSeen = async (page: Page, full: number) => {
+  const seen: Record<string, DockFrame[]> = {}
+  const stalls: string[] = []
+  /* oxlint-disable eslint/no-await-in-loop -- one attempt after the other */
+  for (let attempt = 0; attempt <= REDOS; attempt += 1) {
+    const recorded = await recordChanges(page, full)
+    await arrive(page, '/you')
+    await tapTab(page, '/')
+    await arrive(page, '/')
+    const hidden = Object.entries(recorded).flatMap(([name, frames]) => {
+      const gap = pillStall(frames, full)
+      if (gap === null) {
+        seen[name] ??= frames
+      }
+      return gap === null || name in seen
+        ? []
+        : [`${name}: a ${Math.round(gap)}ms frame gap hid the pill's way`]
+    })
+    if (hidden.length === 0) {
+      return { recorded: seen, stalls }
+    }
+    stalls.push(...hidden.map((h) => `${h}, attempt ${attempt + 1}`))
+    await homeTop(page)
+  }
+  /* oxlint-enable eslint/no-await-in-loop */
+  throw new Error(`machine stalled: ${stalls.at(-1) ?? 'unknown'}`)
+}
+
 const run = async (origin: string, artifactDir: string): Promise<Sample> => {
   const { page, close } = await open(PWA_PORTRAIT.surface)
+  let clock: ThreadClock | null = null
   try {
     await page.goto(`${origin}/`, { waitUntil: 'commit' })
     await pageAt(new URL(`${origin}/`)).ready(page)
@@ -690,40 +889,12 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
       await arrive(page, to)
     }
     const full = await barWidth(page)
-    const recorded: Record<string, DockFrame[]> = {}
-
-    await scrollDown(page, full)
-    recorded['Home → You'] = await record(page, async () => {
-      await tapTab(page, '/you')
-    })
-    recorded['You → Home, put back at its place'] = await record(
-      page,
-      async () => {
-        await tapTab(page, '/')
-      }
-    )
-    await scrollDown(page, full)
-    recorded['Home → Search'] = await record(page, async () => {
-      await tapTab(page, '/search')
-    })
-    await tapTab(page, '/you')
-    await arrive(page, '/you')
-    await page
-      .locator('[data-page-content] a[href="/about"]:not([data-kept-hidden] *)')
-      .tap()
-    await arrive(page, '/about')
-    await scrollDown(page, full)
-    recorded['About → Back'] = await record(page, async () => {
-      await page.evaluate(() => {
-        history.back()
-      })
-    })
-
-    await tapTab(page, '/')
-    await arrive(page, '/')
+    clock = await clockOf(page)
+    const { recorded, stalls } = await changesSeen(page, full)
     const { freezes, lostPlaces, lostTaps, tabFreezeMs } = await tabRuns(
       page,
-      full
+      full,
+      clock
     )
     const toTitle = await lostToTitle(page)
     await homeTop(page)
@@ -765,10 +936,12 @@ const run = async (origin: string, artifactDir: string): Promise<Sample> => {
       ...blank.map((note) => `blankTabs: ${note}`),
       ...lostPlaces.map((note) => `lostPlaces: ${note}`),
       ...wrong.map((note) => `wrongPage: ${note}`),
-      `freezes: ${freezes.map((f) => `You ${Math.round(f.you)}ms, Home ${Math.round(f.home)}ms`).join('; ')}`
+      ...stalls.map((note) => `recorded again: ${note}`),
+      `freezes: ${freezeText(freezes)}`
     )
     return { notes, values: { ...values, tabFreezeMs } }
   } finally {
+    clock?.stop()
     await close()
   }
 }

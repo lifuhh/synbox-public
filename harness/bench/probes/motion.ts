@@ -275,9 +275,11 @@ const startRecording = async (
           on = false
         },
       }
-      const sample = () => {
-        const laidOut = performance.now()
+      // Every part as it stands, and whether one has moved since it was read: WebKit runs a CSS transition on between two
+      // reads in one script, a ms at a time, and a part read a ms after another stood up to 0.6px off it
+      const look = () => {
         const seen: Record<string, Shown[]> = {}
+        const tops: [Element, number][] = []
         for (const part of list) {
           seen[part.name] = [
             ...new Set(document.querySelectorAll(part.selector)),
@@ -286,6 +288,7 @@ const startRecording = async (
             if (box.width === 0 && box.height === 0) {
               return []
             }
+            tops.push([el, box.top])
             const o = opacityOf(el)
             const at =
               part.text === true
@@ -303,6 +306,17 @@ const startRecording = async (
               },
             ]
           })
+        }
+        const moved = tops.some(
+          ([el, top]) => el.getBoundingClientRect().top !== top
+        )
+        return { moved, seen }
+      }
+      const sample = () => {
+        const laidOut = performance.now()
+        let { moved, seen } = look()
+        for (let again = 0; moved && again < 4; again += 1) {
+          ;({ moved, seen } = look())
         }
         const key = JSON.stringify(seen)
         state.quiet = key === last ? state.quiet + 1 : 0

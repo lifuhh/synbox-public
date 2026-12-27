@@ -15,8 +15,12 @@
 // wrong", not how many frames. Dropped frames (a frame gap over 1.5 refreshes while anything moves) are reported, not
 // judged: a headless browser's frame clock is uneven. A jump or pop across a stalled frame (over probes/motion.ts ›
 // `stallLimit`: 50ms, or three median frames) is the machine's, not counted: the toggle is recorded again, up to
-// REDOS times, and each way judged on its first recording where no stall hid a jump; if none, the audit has no sample
-// (`machine stalled`). Seen on a loaded machine: entering, no frame for 4 s after the press, then the end layout.
+// TRIES times in all, and each way judged on its first recording where no stall hid a jump; if none, the audit has no
+// sample (`machine stalled`). Seen on a loaded machine: entering, no frame for 4 s after the press, then the end layout.
+// A gap is the longer of two clocks': when the frames were read, and the time their animations are drawn at
+// (document.timeline.currentTime). Under load a frame can be read on time and drawn late, or the other way round. A pop
+// in a frame over LATE_FRAMES refreshes after the one before, short of a stall, is not counted either: a fade covers
+// more in it than in a frame on time, so the toggle is recorded again as for a stall.
 //
 // Where it reads the boxes: a part animated by its own transform or opacity is read from its element
 // (getBoundingClientRect includes transforms; opacity through every ancestor). A part in a view transition is drawn
@@ -39,13 +43,16 @@ import type { Page } from 'playwright'
 import { open } from '../engines/browser'
 import type { BenchContext, Sample } from '../types'
 import { PLAYER_SONG, playerUp, pointerOnStage } from './layout'
-import { REDOS, stallLimit, stallText } from './motion'
+import { stallLimit, stallText } from './motion'
 import type { Stall } from './motion'
 
 const LIMIT_MS = 120_000
 const STEP_PX = 48
 const JUMP_SHARE = 0.35
 const POP_STEP = 0.5
+const LATE_FRAMES = 1.5
+// At load 50 to 85 about half the recordings hid a jump, and 3 runs of 20 had no sample after three tries (2026-12-27)
+const TRIES = 6
 const NOISE_PX = 1
 const SHOWN = 0.02
 /** A part's two snapshots (each at least 0.1 opaque, in the recorder) starting further apart: two places at once */
@@ -96,6 +103,8 @@ interface Box {
 }
 interface Frame {
   t: number
+  /** The time the animations are drawn at in this frame (document.timeline.currentTime) */
+  clock: number
   scroll: number
   parts: Record<string, Box | null>
   /** The browser held the old page's frame (a view transition before its pseudo-elements draw) */
@@ -329,9 +338,10 @@ const installRecorder = (parts: Record<string, string>) => {
   const read = (): Frame => {
     const active = recorder.transitions.find((t) => !t.done) ?? null
     const t = performance.now()
+    const clock = Number(document.timeline.currentTime ?? t)
     // Between the call and `ready` the browser shows the old page's last frame, whatever the DOM now holds
     if (active !== null && !active.ready) {
-      return { held: true, parts: {}, scroll: 0, t }
+      return { clock, held: true, parts: {}, scroll: 0, t }
     }
     const out: Record<string, Box | null> = {}
     for (const [part, selector] of Object.entries(parts)) {
@@ -345,7 +355,12 @@ const installRecorder = (parts: Record<string, string>) => {
         out[part] = snapshotBox(snapped, before, now)
       }
     }
-    return { parts: out, scroll: document.scrollingElement?.scrollTop ?? 0, t }
+    return {
+      clock,
+      parts: out,
+      scroll: document.scrollingElement?.scrollTop ?? 0,
+      t,
+    }
   }
 
   recorder.start = (quiet, maxMs) => {
@@ -364,7 +379,7 @@ const installRecorder = (parts: Record<string, string>) => {
     )
     let still = 0
     let last = ''
-    let drawn: Frame = { parts: {}, scroll: 0, t: 0 }
+    let drawn: Frame = { clock: 0, parts: {}, scroll: 0, t: 0 }
     const tick = () => {
       let frame: Frame
       try {
@@ -458,6 +473,10 @@ interface Judged {
   stalledFrames: number
 }
 
+/** From one frame to the next by the longer of its two clocks (the top of this file) */
+const sinceLast = (prev: Frame, cur: Frame) =>
+  Math.max(cur.t - prev.t, cur.clock - prev.clock)
+
 const EDGES = ['l', 'r', 't', 'b'] as const
 type Size = Record<'w' | 'h', number>
 
@@ -500,15 +519,24 @@ class Judgement {
     }
   }
 
-  /** A jump between two frames: a teleport, or, across a stalled frame, the machine's (kept aside, not counted) */
-  private jump(part: string, i: number, gapMs: number, text: string) {
-    if (gapMs > this.limitMs) {
+  /**
+   * A jump between two frames: a teleport, or, across a frame over `limitMs` late, the machine's (kept aside, not
+   * counted)
+   */
+  private jump(
+    part: string,
+    i: number,
+    gapMs: number,
+    text: string,
+    limitMs = this.limitMs
+  ) {
+    if (gapMs > limitMs) {
       const s = this.out.stall
       this.out.stall = {
         frame: i,
         gapMs: Math.max(gapMs, s?.gapMs ?? 0),
         hidden: (s?.hidden ?? 0) + 1,
-        limitMs: this.limitMs,
+        limitMs,
       }
       return
     }
@@ -533,7 +561,8 @@ class Judgement {
         part,
         i,
         gapMs,
-        `${part} opacity ${ao.toFixed(2)} → ${bo.toFixed(2)} in one frame (frame ${i})`
+        `${part} opacity ${ao.toFixed(2)} → ${bo.toFixed(2)} in one frame (frame ${i})`,
+        LATE_FRAMES * VSYNC_MS
       )
     }
     if (!shown(a) || !shown(b)) {
@@ -547,7 +576,7 @@ class Judgement {
       b.b - a.b + scrolled,
     ].map(Math.abs)
     // A late frame carries up to two frames' worth of a move
-    const late = Math.min(2, Math.max(1, (cur.t - prev.t) / VSYNC_MS))
+    const late = Math.min(2, Math.max(1, sinceLast(prev, cur) / VSYNC_MS))
     const travel = this.travel[part] ?? [0, 0, 0, 0]
     const jumped = steps.some(
       (s, edge) =>
@@ -666,8 +695,8 @@ export const judge = (
     const cur = frames[i]
     // This frame's gap, or the one before's: what moved during a stall can show in the frame after the late one
     const gapMs = Math.max(
-      cur.t - prev.t,
-      prev.t - (frames[i - 2]?.t ?? prev.t)
+      sinceLast(prev, cur),
+      sinceLast(frames[i - 2] ?? prev, prev)
     )
     const changed = Object.keys(PARTS).map((part) =>
       judgement.step(part, i, prev, cur, gapMs)
@@ -758,7 +787,7 @@ export const theaterRun = async (
     let stalledFrames = 0
     for (
       let attempt = 0;
-      attempt <= REDOS && (kept.enter === undefined || kept.exit === undefined);
+      attempt < TRIES && (kept.enter === undefined || kept.exit === undefined);
       attempt += 1
     ) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one toggle after the other
@@ -812,7 +841,7 @@ export const theaterRun = async (
     )
     if (kept.enter === undefined || kept.exit === undefined) {
       throw new Error(
-        `machine stalled: ${kept.enter === undefined ? 'enter' : 'exit'} stalled on all ${REDOS + 1} attempts (last: ${stalls.at(-1) ?? 'unknown'})`
+        `machine stalled: ${kept.enter === undefined ? 'enter' : 'exit'} stalled on all ${TRIES} attempts (last: ${stalls.at(-1) ?? 'unknown'})`
       )
     }
     const judged = [kept.enter, kept.exit]

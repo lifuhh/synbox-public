@@ -9,6 +9,10 @@
 // then by itself (2 of 16 loads in December 2026, 9 of 16 before that): a row that takes it for a width opens on
 // another song, jumps, and the picture marked first is not the one on screen.
 //
+// A song can be in the row and in another of Home's lists, and that list may ask for its picture first: which list
+// is in first varies from load to load (2 of 10 on a desktop with the row's answer held back 400ms, 2026-12-26). So
+// `aheadOfLargest` leaves out the pictures another list shows too.
+//
 // Then the page is turned (on desktop, its window made smaller) and turned back: the row keeps its song.
 
 import type { Page } from 'playwright'
@@ -66,7 +70,7 @@ const widthAfterLayout = () => {
   }
 }
 
-// In the page: the row's pictures by address, and the one under its middle
+// In the page: the row's pictures by address, the one under its middle, and the other lists' pictures
 const look = () => {
   const row = document.querySelector('[data-bench=carousel]')
   const view = row?.getBoundingClientRect()
@@ -91,6 +95,9 @@ const look = () => {
   })
   return {
     centred: centred?.src ?? null,
+    elsewhere: [...document.images]
+      .filter((image) => row?.contains(image) !== true)
+      .map((image) => image.src),
     marked: centred?.getAttribute('fetchpriority') === 'high',
     onScreen: onScreen.map((image) => image.src),
     row: covers.map((cover) => cover.src),
@@ -143,7 +150,8 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     })
     await page.waitForTimeout(SETTLED_MS)
     const beside = [...asked]
-    const { centred, marked, onScreen, row } = await page.evaluate(look)
+    const { centred, elsewhere, marked, onScreen, row } =
+      await page.evaluate(look)
     if (centred === null) {
       throw new Error('no sample: no recommendation under the row’s middle')
     }
@@ -151,11 +159,13 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     if (at === -1) {
       throw new Error('no sample: the centred picture was not asked for')
     }
+    const ahead = beside.slice(0, at).filter((url) => row.includes(url))
     return {
-      ahead: beside.slice(0, at).filter((url) => row.includes(url)).length,
+      ahead: ahead.filter((url) => !elsewhere.includes(url)).length,
       beside: beside.length - 1,
       marked,
       offScreen: beside.filter((url) => !onScreen.includes(url)).length,
+      shared: ahead.filter((url) => elsewhere.includes(url)).length,
       turnedAway: await turnsAway(page, surface),
     }
   } finally {
@@ -186,6 +196,12 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
         .map(
           ({ ahead, name }) =>
             `aheadOfLargest: ${ahead} of the row's pictures asked for before the one on screen, the row ${name}`
+        ),
+      ...pages
+        .filter(({ shared }) => shared > 0)
+        .map(
+          ({ name, shared }) =>
+            `not counted: ${shared} asked for earlier that another list shows too, the row ${name}`
         ),
       ...pages
         .filter(({ turnedAway }) => turnedAway > 0)
