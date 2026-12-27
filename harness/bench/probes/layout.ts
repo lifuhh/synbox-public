@@ -292,7 +292,7 @@ const SEARCH_FIELD: OpenedState = {
     { type: 'yo' },
     { shows: { name: 'Search Results', role: 'listbox' } },
   ],
-  views: ['web', 'pwa-landscape', 'safari-landscape'],
+  views: ['web'],
 }
 const SEARCH_BUTTON: OpenedState = {
   name: 'search-button',
@@ -302,7 +302,7 @@ const SEARCH_BUTTON: OpenedState = {
     { type: 'yo' },
     { shows: { name: 'Search Results', role: 'listbox' } },
   ],
-  views: ['pwa-portrait', 'safari-portrait'],
+  views: ['safari-portrait'],
 }
 
 /**
@@ -318,11 +318,50 @@ const adminTab = (name: string, views: string[]): OpenedState => ({
   views,
 })
 
+/** Contact Me and Send Feedback, for a guest and for an account, each opened by `ways` (the presses before its own) */
+const writeStates = (
+  ways: { account: Step[]; guest: Step[]; role: 'button' | 'menuitem' },
+  views: string[]
+): OpenedState[] => {
+  const opened = (name: string): Step[] => [
+    { press: { name, role: ways.role } },
+    { shows: { name, role: 'dialog' } },
+  ]
+  return [
+    // A guest's: the owner's address to copy
+    { name: 'contact', steps: [...ways.guest, ...opened('Contact Me')], views },
+    {
+      // An account's: the form, with the field iOS must not zoom into
+      name: 'contact-form',
+      signedIn: true,
+      steps: [...ways.account, ...opened('Contact Me')],
+      views,
+    },
+    {
+      // A guest's: always anonymous, a note where an account's checkbox goes
+      name: 'feedback',
+      steps: [...ways.guest, ...opened('Send Feedback')],
+      views,
+    },
+    {
+      // An account's: Send Anonymously and its note share Send's row (one centre line, even when the note wraps on
+      // a phone)
+      name: 'feedback-form',
+      signedIn: true,
+      steps: [...ways.account, ...opened('Send Feedback')],
+      views,
+    },
+  ]
+}
+
+const BROWSER_VIEWS = ['web', 'safari-portrait', 'safari-narrow']
+const APP_VIEWS = ['pwa-portrait', 'pwa-landscape']
+
 /**
  * The UI states a user opens, by route, each audited as its own run (`layout-<page>-<view>+<state>`). The top bar is
- * the same on every page, so its menus are opened on one ordinary page (not a tab page: the installed app's tab
- * bar takes their place there), and its search also on the player, whose watch page has the bar too (in a browser; the
- * installed app's upright player has none).
+ * the same on every page, so its menus are opened on one ordinary page, and its search also on the player, whose watch
+ * page has the bar too. In a browser only: the installed app's tab bar takes the place of all but Notifications, and
+ * Contact Me and Send Feedback open from its You tab.
  */
 export const OPENED_STATES: Record<string, OpenedState[]> = {
   // Home's field with something in it: its action button changes with what was typed or pasted (Search, play a
@@ -404,6 +443,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'Library', role: 'button' } },
         { shows: { name: 'Library', role: 'dialog' } },
       ],
+      views: BROWSER_VIEWS,
     },
     {
       // A guest's account menu (a signed-in user's is the same menu behind the avatar)
@@ -412,47 +452,18 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'More', role: 'button' } },
         { shows: { name: 'More', role: 'menu' } },
       ],
+      views: BROWSER_VIEWS,
     },
-    {
-      // Contact Me's dialog from the guest's menu: the owner's address to copy
-      name: 'contact',
-      steps: [
-        { press: { name: 'More', role: 'button' } },
-        { press: { name: 'Contact Me', role: 'menuitem' } },
-        { shows: { name: 'Contact Me', role: 'dialog' } },
-      ],
-    },
-    {
-      // The same dialog for an account: the form, with the field iOS must not zoom into
-      name: 'contact-form',
-      signedIn: true,
-      steps: [
-        { press: { name: 'Account', role: 'button' } },
-        { press: { name: 'Contact Me', role: 'menuitem' } },
-        { shows: { name: 'Contact Me', role: 'dialog' } },
-      ],
-    },
-    {
-      // Send Feedback from the guest's menu: always anonymous, a note where an account's checkbox goes
-      name: 'feedback',
-      steps: [
-        { press: { name: 'More', role: 'button' } },
-        { press: { name: 'Send Feedback', role: 'menuitem' } },
-        { shows: { name: 'Send Feedback', role: 'dialog' } },
-      ],
-    },
-    {
-      // The same dialog for an account: Send Anonymously and its note share Send's row (one centre line, even when
-      // the note wraps on a phone)
-      name: 'feedback-form',
-      signedIn: true,
-      steps: [
-        { press: { name: 'Account', role: 'button' } },
-        { press: { name: 'Send Feedback', role: 'menuitem' } },
-        { shows: { name: 'Send Feedback', role: 'dialog' } },
-      ],
-    },
+    ...writeStates(
+      {
+        account: [{ press: { name: 'Account', role: 'button' } }],
+        guest: [{ press: { name: 'More', role: 'button' } }],
+        role: 'menuitem',
+      },
+      BROWSER_VIEWS
+    ),
   ],
+  '/you': writeStates({ account: [], guest: [], role: 'button' }, APP_VIEWS),
   '/search': [
     {
       name: 'typed',
@@ -463,10 +474,10 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
     },
   ],
   '/v/:videoId': [
-    { ...SEARCH_FIELD, views: ['web'] },
+    SEARCH_FIELD,
     // Safari only: the installed app's player held upright has no top bar (its Minimize Player and the drag down go
     // back to the tabs, where Search is)
-    { ...SEARCH_BUTTON, views: ['safari-portrait'] },
+    SEARCH_BUTTON,
     {
       // The floating UI over the lyrics, brought back by the pointer as by a tap; it hides again when idle. The
       // pointer stays off the video's centre, where the YouTube frame would take its moves
@@ -619,7 +630,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'Expand Lyrics', role: 'button' } },
         { shows: { name: 'Minimize Lyrics', role: 'button' } },
       ],
-      views: ['pwa-portrait', 'safari-portrait'],
+      views: ['safari-portrait'],
     },
   ],
 }

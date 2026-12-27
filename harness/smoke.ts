@@ -906,6 +906,9 @@ const drawHeldPage = async (page: Page) => {
     )
 }
 
+// A page with Sign In in its top bar in every view: on the installed app's other pages the tab bar takes its place
+const SIGN_IN_PAGE = '/admin'
+
 const signInMidLoad = async (
   ctx: FlowContext,
   holding: () => number
@@ -915,7 +918,7 @@ const signInMidLoad = async (
     (r) => new URL(r.url()).pathname === '/api/me',
     { timeout: 30_000 }
   )
-  await page.goto(`${origin}/privacy`, { waitUntil: 'commit' })
+  await page.goto(`${origin}${SIGN_IN_PAGE}`, { waitUntil: 'commit' })
   const meResponse = await me.catch(() => fail('no /api/me request'))
   const meBody: unknown = await meResponse.json().catch(() => null)
   if (!meResponse.ok() || !isRecord(meBody) || meBody.user !== null) {
@@ -951,13 +954,15 @@ const signInMidLoad = async (
 // 2026-12-02-fix-sign-in-early-tap). Unheld, the press met that window about 1 run in 3; held, it does every run
 const signIn = async (ctx: FlowContext): Promise<string> => {
   const { page, origin } = ctx
-  const eager = await eagerScripts(`${origin}/privacy`).catch(() =>
+  const eager = await eagerScripts(`${origin}${SIGN_IN_PAGE}`).catch(() =>
     fail(
-      'could not read /privacy to tell its first scripts from its later parts'
+      `could not read ${SIGN_IN_PAGE} to tell its first scripts from its later parts`
     )
   )
   if (eager.size === 0) {
-    fail('/privacy names no /assets script: nothing to tell its later parts by')
+    fail(
+      `${SIGN_IN_PAGE} names no /assets script: nothing to tell its later parts by`
+    )
   }
   const gate = Promise.withResolvers<null>()
   let holding = 0

@@ -627,7 +627,8 @@ export const SUITE: Benchmark[] = [
       SAFARI_NARROW,
     ])
   ),
-  ...ALL_VIEWS.map(pressRelease),
+  // A browser's top bar: the installed app's tabs take the place of these controls
+  ...[WEB, SAFARI_PORTRAIT].map(pressRelease),
   ...[WEB, PWA_PORTRAIT].map(accountState),
   ...[WEB, PWA_PORTRAIT].map(rowTap),
   OPEN_SONG,
