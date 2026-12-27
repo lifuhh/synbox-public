@@ -6,7 +6,11 @@ import { QUERY_KEYS } from './query-keys'
 
 const NOW = 1_800_000_000_000
 
-const saved = (queryKey: unknown[], age = 1000, data: unknown = ['x']) => ({
+const saved = (
+  queryKey: unknown[],
+  age = 1000,
+  data: unknown = [{ videoId: 'x' }]
+) => ({
   data,
   dataUpdatedAt: NOW - age,
   queryKey,

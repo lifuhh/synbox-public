@@ -1,5 +1,5 @@
 import { ChevronLeftIcon, ChevronRightIcon, PlayIcon } from 'lucide-react'
-import { memo, useState } from 'react'
+import { memo, use, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { EditRecommendations } from '@/components/admin/edit-recommendations'
@@ -10,6 +10,8 @@ import { useAutoAdvance } from '@/hooks/use-auto-advance'
 import { readCover, useCoverFit, useReadCovers } from '@/hooks/use-cover-zoom'
 import { useLoopingCarousel } from '@/hooks/use-looping-carousel'
 import { loopCopies } from '@/lib/carousel-motion'
+import { markShown } from '@/lib/fresh-order'
+import { PageShown } from '@/lib/page-shown'
 import { useGetLandingPagePlaylist } from '@/lib/react-query/queries-and-mutations'
 import { useTitleFonts } from '@/lib/title-fonts'
 import type { CssVars, formattedYoutubeVideoItemForCarousel } from '@/types'
@@ -180,6 +182,25 @@ const SongHighlightCarousel = () => {
     near: isNear(index % count),
   }))
 
+  // What the next order holds back: the song the row opened on, and each it rested on with the two beside it
+  const shown = use(PageShown)
+  const first = songs.at(0)?.videoId
+  const resting = settled ?? 0
+  const around = [resting - 1, resting + 1, resting]
+    .map((song) => songs.at(song % count)?.videoId ?? '')
+    .join(' ')
+    .trim()
+  useEffect(() => {
+    if (shown && first !== undefined) {
+      markShown('led', [first])
+    }
+  }, [shown, first])
+  useEffect(() => {
+    if (shown && around !== '') {
+      markShown('recommendations', around.split(' '))
+    }
+  }, [shown, around])
+
   const loading = isLoading || !playlistData
   const current = settled === null ? undefined : songs[settled]
 
@@ -248,7 +269,9 @@ const SongHighlightCarousel = () => {
               ))}
             </output>
           ) : (
+            // A new order is a new row, which fades in on its first song
             <div
+              key={first}
               ref={setTrack}
               data-bench='carousel'
               // oxlint-disable-next-line no-noninteractive-tabindex -- a scrolling region must be focusable so the arrow keys can scroll it
