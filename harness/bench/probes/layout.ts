@@ -69,6 +69,8 @@ export type Step =
   | { press: Control }
   /** Moves the mouse onto it, at `at` from its top-left corner when given (else its centre) */
   | { hover: Control; at?: { x: number; y: number } }
+  /** Brings a control that is further down the page to the middle of the screen */
+  | { scrollTo: Control }
   /** Presses a text field, which must then hold focus */
   | { focus: Control }
   /** Types into the focused field, replacing what it held; `paste` puts it in at once, as a paste does */
@@ -292,7 +294,7 @@ const SEARCH_FIELD: OpenedState = {
     { type: 'yo' },
     { shows: { name: 'Search Results', role: 'listbox' } },
   ],
-  views: ['web', 'pwa-landscape', 'safari-landscape'],
+  views: ['web', 'safari-landscape'],
 }
 const SEARCH_BUTTON: OpenedState = {
   name: 'search-button',
@@ -302,7 +304,7 @@ const SEARCH_BUTTON: OpenedState = {
     { type: 'yo' },
     { shows: { name: 'Search Results', role: 'listbox' } },
   ],
-  views: ['pwa-portrait', 'safari-portrait'],
+  views: ['safari-portrait'],
 }
 
 /**
@@ -319,10 +321,60 @@ const adminTab = (name: string, views: string[]): OpenedState => ({
 })
 
 /**
+ * Contact Me and Send Feedback, for a guest and for an account. `guest` and `account` are the presses before their own:
+ * a menu's item, or a row of the page
+ */
+const writeStates = (
+  {
+    account,
+    guest,
+    role,
+  }: { account: Step[]; guest: Step[]; role: 'button' | 'menuitem' },
+  views: string[]
+): OpenedState[] => {
+  const opened = (name: string): Step[] => [
+    // The You tab's rows are under the fold on a phone on its side
+    ...(role === 'button' ? [{ scrollTo: { name, role } }] : []),
+    { press: { name, role } },
+    { shows: { name, role: 'dialog' } },
+  ]
+  return [
+    // A guest's: the owner's address to copy
+    { name: 'contact', steps: [...guest, ...opened('Contact Me')], views },
+    {
+      // An account's: the form, with the field iOS must not zoom into
+      name: 'contact-form',
+      signedIn: true,
+      steps: [...account, ...opened('Contact Me')],
+      views,
+    },
+    {
+      // A guest's: always anonymous, a note where an account's checkbox goes
+      name: 'feedback',
+      steps: [...guest, ...opened('Send Feedback')],
+      views,
+    },
+    {
+      // An account's: Send Anonymously and its note share Send's row (one centre line, even when the note wraps on
+      // a phone)
+      name: 'feedback-form',
+      signedIn: true,
+      steps: [...account, ...opened('Send Feedback')],
+      views,
+    },
+  ]
+}
+
+const BROWSER_VIEWS = ['web', 'safari-portrait', 'safari-narrow']
+// The top bar's own menus also on a phone on its side, where they have the least height to open in
+const MENU_VIEWS = [...BROWSER_VIEWS, 'safari-landscape']
+const APP_VIEWS = ['pwa-portrait', 'pwa-landscape']
+
+/**
  * The UI states a user opens, by route, each audited as its own run (`layout-<page>-<view>+<state>`). The top bar is
- * the same on every page, so its menus are opened on one ordinary page (not a tab page: the installed app's tab
- * bar takes their place there), and its search also on the player, whose watch page has the bar too (in a browser; the
- * installed app's upright player has none).
+ * the same on every page, so its menus are opened on one ordinary page, and its search also on the player, whose watch
+ * page has the bar too. In a browser only: the installed app's tab bar takes the place of all but Notifications, and
+ * Contact Me and Send Feedback open from its You tab.
  */
 export const OPENED_STATES: Record<string, OpenedState[]> = {
   // Home's field with something in it: its action button changes with what was typed or pasted (Search, play a
@@ -404,6 +456,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'Library', role: 'button' } },
         { shows: { name: 'Library', role: 'dialog' } },
       ],
+      views: MENU_VIEWS,
     },
     {
       // A guest's account menu (a signed-in user's is the same menu behind the avatar)
@@ -412,46 +465,16 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
         { press: { name: 'More', role: 'button' } },
         { shows: { name: 'More', role: 'menu' } },
       ],
+      views: MENU_VIEWS,
     },
-    {
-      // Contact Me's dialog from the guest's menu: the owner's address to copy
-      name: 'contact',
-      steps: [
-        { press: { name: 'More', role: 'button' } },
-        { press: { name: 'Contact Me', role: 'menuitem' } },
-        { shows: { name: 'Contact Me', role: 'dialog' } },
-      ],
-    },
-    {
-      // The same dialog for an account: the form, with the field iOS must not zoom into
-      name: 'contact-form',
-      signedIn: true,
-      steps: [
-        { press: { name: 'Account', role: 'button' } },
-        { press: { name: 'Contact Me', role: 'menuitem' } },
-        { shows: { name: 'Contact Me', role: 'dialog' } },
-      ],
-    },
-    {
-      // Send Feedback from the guest's menu: always anonymous, a note where an account's checkbox goes
-      name: 'feedback',
-      steps: [
-        { press: { name: 'More', role: 'button' } },
-        { press: { name: 'Send Feedback', role: 'menuitem' } },
-        { shows: { name: 'Send Feedback', role: 'dialog' } },
-      ],
-    },
-    {
-      // The same dialog for an account: Send Anonymously and its note share Send's row (one centre line, even when
-      // the note wraps on a phone)
-      name: 'feedback-form',
-      signedIn: true,
-      steps: [
-        { press: { name: 'Account', role: 'button' } },
-        { press: { name: 'Send Feedback', role: 'menuitem' } },
-        { shows: { name: 'Send Feedback', role: 'dialog' } },
-      ],
-    },
+    ...writeStates(
+      {
+        account: [{ press: { name: 'Account', role: 'button' } }],
+        guest: [{ press: { name: 'More', role: 'button' } }],
+        role: 'menuitem',
+      },
+      BROWSER_VIEWS
+    ),
   ],
   '/search': [
     {
@@ -466,7 +489,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
     { ...SEARCH_FIELD, views: ['web'] },
     // Safari only: the installed app's player held upright has no top bar (its Minimize Player and the drag down go
     // back to the tabs, where Search is)
-    { ...SEARCH_BUTTON, views: ['safari-portrait'] },
+    SEARCH_BUTTON,
     {
       // The floating UI over the lyrics, brought back by the pointer as by a tap; it hides again when idle. The
       // pointer stays off the video's centre, where the YouTube frame would take its moves
@@ -622,6 +645,7 @@ export const OPENED_STATES: Record<string, OpenedState[]> = {
       views: ['pwa-portrait', 'safari-portrait'],
     },
   ],
+  '/you': writeStates({ account: [], guest: [], role: 'button' }, APP_VIEWS),
 }
 
 /** How long the player's phase and its lyric line must hold before the audit takes them as settled */
@@ -1213,6 +1237,9 @@ const stepName = (step: Step): string => {
   if ('hover' in step) {
     return `hover ${controlName(step.hover)}`
   }
+  if ('scrollTo' in step) {
+    return `scroll to ${controlName(step.scrollTo)}`
+  }
   if ('focus' in step) {
     return `focus ${controlName(step.focus)}`
   }
@@ -1329,20 +1356,22 @@ const notShown = (el: Element): string => {
   return opacity > 0.5 ? '' : `faded out (opacity ${opacity.toFixed(2)})`
 }
 
+const locate = (page: Page, c: Control): Locator => {
+  if ('bench' in c) {
+    return page.locator(`[data-bench="${c.bench}"]`)
+  }
+  return 'attr' in c
+    ? page.locator(`[${c.attr}]`)
+    : page.getByRole(c.role, { exact: true, name: c.name })
+}
+
 /** The one on-screen match of a control, waited for; none, or more than one, fails the audit and says which */
 const onScreen = async (
   page: Page,
   c: Control,
   waitMs = STEP_TIMEOUT_MS
 ): Promise<Locator> => {
-  let all: Locator
-  if ('bench' in c) {
-    all = page.locator(`[data-bench="${c.bench}"]`)
-  } else if ('attr' in c) {
-    all = page.locator(`[${c.attr}]`)
-  } else {
-    all = page.getByRole(c.role, { exact: true, name: c.name })
-  }
+  const all = locate(page, c)
   const deadline = Date.now() + waitMs
   for (;;) {
     const shown: Locator[] = []
@@ -1426,6 +1455,15 @@ const openState = async (
       } else if ('shows' in step) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- steps run in order
         await onScreen(page, step.shows)
+      } else if ('scrollTo' in step) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- steps run in order
+        await locate(page, step.scrollTo).evaluate(
+          (el) => {
+            el.scrollIntoView({ behavior: 'instant', block: 'center' })
+          },
+          undefined,
+          { timeout: STEP_TIMEOUT_MS }
+        )
       } else if ('hover' in step) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- steps run in order
         const l = await onScreen(page, step.hover)
