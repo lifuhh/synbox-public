@@ -5,6 +5,8 @@ import type { CoverFit } from '@/lib/cover-zoom'
 import { firstScreenIn } from '@/lib/first-screen'
 
 const STORE = 'synbox:cover-fit'
+// The latest measured. One dropped is measured again the next time it shows
+const KEPT = 1000
 const UNCHANGED: CoverFit = { x: 0, y: 0, zoom: 1 }
 
 const readStore = () => {
@@ -47,7 +49,10 @@ const measure = async (src: string) => {
   }
   known.set(src, fit)
   try {
-    localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(known)))
+    localStorage.setItem(
+      STORE,
+      JSON.stringify(Object.fromEntries([...known].slice(-KEPT)))
+    )
     // The store before this one, kept by song
     localStorage.removeItem('synbox:cover-zoom')
   } catch {

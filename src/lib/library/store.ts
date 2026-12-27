@@ -4,7 +4,7 @@ import { atomWithStorage } from 'jotai/utils'
 import type { ListSong, Playlist } from '@/lib/listening/model'
 
 import type { HistoryItem, Library, LibraryOp } from './model'
-import { applyOp } from './model'
+import { applyOp, queueOp } from './model'
 
 // This device's copy of the library, under the keys it always had, so nothing on a device is lost. Read on
 // init: sync.tsx reads them through the store before any component has subscribed to them
@@ -60,7 +60,7 @@ export const libraryAtom = atom(
 export const recordLibraryAtom = atom(null, (get, set, op: LibraryOp) => {
   set(libraryAtom, applyOp(get(libraryAtom), op))
   if (get(libraryOwnerAtom) !== null) {
-    set(libraryOutboxAtom, [...get(libraryOutboxAtom), op])
+    set(libraryOutboxAtom, queueOp(get(libraryOutboxAtom), op))
   }
 })
 

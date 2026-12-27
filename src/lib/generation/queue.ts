@@ -131,6 +131,16 @@ export type Command =
   // Every finished song was on screen
   | { type: 'seen' }
 
+// Finished songs stay until dismissed, the newest this many: the whole list is stored again as each song progresses
+export const FINISHED_LIMIT = 100
+
+const withinLimit = (jobs: readonly Job[]) => {
+  const over = new Set(
+    jobs.filter((job) => !isActive(job)).slice(0, -FINISHED_LIMIT)
+  )
+  return over.size === 0 ? jobs : jobs.filter((job) => !over.has(job))
+}
+
 export const applyCommand = (
   jobs: readonly Job[],
   command: Command
@@ -150,12 +160,12 @@ export const applyCommand = (
         return jobs
       }
       // A finished run of the same song gives way to the new one
-      return [
+      return withinLimit([
         ...kept.filter(
           (current) => isActive(current) || current.videoId !== job.videoId
         ),
         job,
-      ]
+      ])
     }
     case 'dismiss': {
       return jobs.some(
@@ -247,7 +257,8 @@ const isJob = (value: unknown): value is Job =>
     (isRecord(value.video) && typeof value.video.title === 'string')) &&
   isStatus(value.status)
 
-// The stored list: unreadable storage reads as no songs. A finished song stays until the listener dismisses it
+// The stored list: unreadable storage reads as no songs. A finished song stays until the listener dismisses it,
+// or newer ones fill the list (FINISHED_LIMIT)
 export const decodeJobs = (raw: string | null): Job[] => {
   if (raw === null) {
     return []

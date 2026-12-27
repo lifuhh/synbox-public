@@ -22,6 +22,9 @@ import { OFFLINE_SONG_VERSION, offlineLines, romanizeTitle } from './song'
 // Saved for reading offline: the account's songs, bookmarks, and the last this many songs played, so songs
 // generated before sign-in existed are there too
 const RECENT_LIMIT = 30
+// The account's songs kept on the device, the newest. They save themselves, so they need an end; bookmarks are the
+// listener's own picks and have none
+const MINE_LIMIT = 500
 
 interface MySong {
   videoId: string
@@ -387,7 +390,8 @@ export const OfflineSync = () => {
       try {
         let mine = readMySongs()
         try {
-          mine = await fetchMySongs()
+          const newestFirst = await fetchMySongs()
+          mine = newestFirst.slice(0, MINE_LIMIT)
         } catch {
           // Keeps the list from the last sync
         }
