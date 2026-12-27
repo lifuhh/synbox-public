@@ -302,6 +302,31 @@ test.each([
   ])
 })
 
+test('Sign Out says how many songs had not started', async () => {
+  const job = {
+    ahead: 0,
+    mode: 'new',
+    reconnectingSince: null,
+    runs: {},
+    seen: false,
+    skipUploaderLyrics: false,
+    startedAt: Date.now(),
+    title: SONG.title,
+    video: null,
+    videoId: SONG.videoId,
+  }
+  const jobs = [
+    { kind: 'running', phase: 'transcribe' },
+    { kind: 'waiting' },
+    { kind: 'waiting' },
+  ].map((status, n) => ({ ...job, id: `${n}`, requestId: `${n}`, status }))
+  fill(localStorage, { 'synbox:generations': { jobs, v: 1 } })
+  await pressSignOut('mine', 'none')
+
+  expect(toasts).toEqual(['2 Songs Didn’t Start'])
+  expect(held(localStorage)).toEqual(Object.keys(DEVICES).toSorted())
+})
+
 test('every stored atom is made where clearing finds it', () => {
   const src = path.resolve(import.meta.dirname, '..')
   const direct = readdirSync(src, { encoding: 'utf-8', recursive: true })

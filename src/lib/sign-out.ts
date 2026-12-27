@@ -3,6 +3,7 @@ import { getDefaultStore } from 'jotai'
 import { toast } from '@/components/ui/use-toast'
 import { reloadStoredStyleAtom } from '@/context/atoms'
 import { accountNow, endSession } from '@/lib/auth'
+import { getGenerationState } from '@/lib/generation/store'
 import { libraryOutboxAtom } from '@/lib/library/store'
 import { syncLibrary } from '@/lib/library/sync'
 import { syncPrefs } from '@/lib/prefs/sync'
@@ -26,6 +27,19 @@ const refuse = (title: string, description: string) => {
   refusal = toast({ description, title, variant: 'destructive' })
 }
 
+// Songs past the first few (generation/store.ts › MAX_RUNNING) wait in this browser and were never asked of the server, so
+// they go with the list. One already running is finished there
+const tellUnstarted = (count: number) => {
+  if (count > 0) {
+    toast({
+      description:
+        count === 1 ? 'Sign in and add it again' : 'Sign in and add them again',
+      title:
+        count === 1 ? '1 Song Didn’t Start' : `${count} Songs Didn’t Start`,
+    })
+  }
+}
+
 const leave = async () => {
   const account = accountNow()
   if (account.state !== 'user') {
@@ -45,7 +59,11 @@ const leave = async () => {
     refuse('Couldn’t Sign Out', 'Check your connection and try again')
     return
   }
+  const unstarted = getGenerationState().jobs.filter(
+    ({ mirror, status }) => status.kind === 'waiting' && mirror !== true
+  ).length
   await forgetInEveryTab(account.me.user.id)
+  tellUnstarted(unstarted)
 }
 
 let leaving = false

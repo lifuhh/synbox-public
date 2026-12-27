@@ -770,8 +770,8 @@ const send = (command: Command) => {
   shared.send(command)
 }
 
-// A deleted account's songs leave the list, in every tab (forget-account.ts tells each); the backend finishes one still
-// going
+// The songs of an account that was deleted or signed out leave the list, in every tab (forget-account.ts tells each);
+// the backend finishes one still going
 export const forgetGenerations = () => {
   sent.length = 0
   set({ ...withJobs([]), unread: [] })
