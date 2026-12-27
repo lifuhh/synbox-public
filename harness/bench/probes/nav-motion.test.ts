@@ -18,6 +18,7 @@ const side = (x: number, d = 'block'): Side => ({ d, k: false, o: 1, x, y: 0 })
 const resting = (t: number): Frame => ({
   bars: { 'nav-dock': { box: BAR, k: false, new: null, o: 1, old: null } },
   drawn: false,
+  from: t,
   held: false,
   nav: null,
   page: null,
@@ -140,6 +141,35 @@ describe('judgeNav', () => {
     const j = push(staleClock, readStale)
     expect(j.counts).toEqual(CLEAN)
     expect(j.notes.join('\n')).toContain('frame clock: top at frame 8')
+  })
+
+  // Frame 1 at 41ms and frame 2 at 69ms, both clocks 25ms apart: the first read 3ms before its clock, the timeline
+  // stale by 3ms at the second (2026-12-27)
+  const slowRead = (skip: number) =>
+    push(
+      [0, 41, 69, ...everyFrame().map((at) => 78 + at)].filter(
+        (at) => at < SLIDE_MS + FRAME_MS
+      ),
+      (frame, at) => {
+        if (at === 41) {
+          return { ...frame, t: frame.t + 3 }
+        }
+        return at === 69 && frame.page !== null
+          ? {
+              ...frame,
+              page: {
+                ...frame.page,
+                new: side((frame.page.new?.x ?? 0) - skip),
+              },
+              tl: frame.tl - 3,
+            }
+          : frame
+      }
+    )
+
+  test('a page read before its clock is judged by the time it can have moved in', () => {
+    expect(slowRead(0).counts).toEqual(CLEAN)
+    expect(slowRead(20).counts.teleports).toBe(1)
   })
 
   test('a jump longer than the clocks differ by still teleports on that frame', () => {

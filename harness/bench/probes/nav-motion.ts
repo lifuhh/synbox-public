@@ -43,9 +43,12 @@
 //
 // Two clocks: under load the timeline can be read stale, a frame's offsets already newer than its time, and the next
 // frame's gap makes up for it (13ms then 26ms where the frames' own times say 23ms then 15ms, 2026-12-26; 11ms for 17ms,
-// 2026-12-16). So a step's budget, and nothing else, takes the longer of the two clocks' gaps; each step only that lets
-// pass is noted ("frame clock"), in the notes and in frames.json. The cost: on a frame where the clocks disagree, a real
-// jump no longer than the curve covers in the difference passes.
+// 2026-12-16). And WebKit moves the slide on while the audit reads: a page is drawn where it is as its style is asked for,
+// somewhere between `from` and `t`. On a busy machine those are ms apart (25ms by both clocks for 28ms of the slide,
+// 2026-12-27; over 2ms more than either clock in 14 of 4,166 recorded steps). So a step's budget, and nothing else, takes
+// the longest the two frames can lie apart: from before the one was read to after the other, or the animations' gap if
+// longer. Each step only that lets pass is noted ("frame clock"), in the notes and in frames.json. The cost: on a frame
+// where the clocks disagree, a real jump no longer than the curve covers in the difference passes.
 //
 // Stalls, as in probes/motion.ts: a step over its budget across a stalled frame (over `stallLimit`: 50ms, or three
 // median frames) is the machine's, not counted; the three changes are recorded again, up to REDOS times, and each is
@@ -133,8 +136,10 @@ export interface Named {
   new: Side | null
 }
 export interface Frame {
-  /** performance.now(), for frame gaps and stalls */
+  /** performance.now() once the pages' styles are read, for frame gaps and stalls */
   t: number
+  /** performance.now() before they are */
+  from: number
   /** document.timeline.currentTime: the time the animations were sampled at */
   tl: number
   nav: string | null
@@ -290,19 +295,24 @@ const installRecorder = ({
   }
   const read = (): Frame => {
     const drawn = named('root') !== null
+    const from = performance.now()
+    const page = drawn ? named(pageName) : null
+    const root = drawn
+      ? {
+          new: Number(pseudo('new', 'root').opacity),
+          old: Number(pseudo('old', 'root').opacity),
+        }
+      : null
+    const t = performance.now()
     const frame: Frame = {
       bars: {},
       drawn,
-      held: !drawn && recorder.transitions.some((t) => !t.done),
+      from,
+      held: !drawn && recorder.transitions.some((one) => !one.done),
       nav: document.documentElement.dataset.nav ?? null,
-      page: drawn ? named(pageName) : null,
-      root: drawn
-        ? {
-            new: Number(pseudo('new', 'root').opacity),
-            old: Number(pseudo('old', 'root').opacity),
-          }
-        : null,
-      t: performance.now(),
+      page,
+      root,
+      t,
       tl: Number(document.timeline.currentTime ?? performance.now()),
     }
     for (const [name, selector] of Object.entries(bars)) {
@@ -499,14 +509,21 @@ class Judgement {
     }
   }
 
-  /** Frame i's gap on one clock; the first frame's is one refresh */
-  private gap(i: number, clock: 't' | 'tl'): number {
+  /** Frame i's gap on the animations' clock, and the longest it can be on the page's; the first frame's is one refresh */
+  private gaps(i: number): { animated: number; longest: number } {
     const prev = this.frames[i - 1]
-    return prev === undefined ? VSYNC_MS : this.frames[i][clock] - prev[clock]
+    if (prev === undefined) {
+      return { animated: VSYNC_MS, longest: VSYNC_MS }
+    }
+    const animated = this.frames[i].tl - prev.tl
+    return {
+      animated,
+      longest: Math.max(animated, this.frames[i].t - prev.from),
+    }
   }
 
   /**
-   * A step of `size` into frame i against what the curve allows in the longer of the two clocks' gaps (see "Two
+   * A step of `size` into frame i against what the curve allows in the longest the two frames can lie apart (see "Two
    * clocks" above): a teleport when over, or, across a stalled frame (this gap or the one before: what moved during a
    * stall can show a frame late), the machine's
    */
@@ -520,14 +537,13 @@ class Judgement {
     },
     moved: string
   ) {
-    const animated = this.gap(i, 'tl')
-    const longer = Math.max(animated, this.gap(i, 't'))
-    const budget = curve.budgetIn(longer)
+    const { animated, longest } = this.gaps(i)
+    const budget = curve.budgetIn(longest)
     this.out.worst.stepShare = Math.max(this.out.worst.stepShare, size / budget)
     if (size <= budget) {
       if (size > curve.budgetIn(animated)) {
         this.out.notes.push(
-          `${this.kind}: frame clock: ${what} at frame ${i} passed on the frame's own ${longer.toFixed(0)}ms, over budget on the animations' ${animated.toFixed(0)}ms`
+          `${this.kind}: frame clock: ${what} at frame ${i} passed on the frame's own ${longest.toFixed(0)}ms, over budget on the animations' ${animated.toFixed(0)}ms`
         )
       }
       return
@@ -549,7 +565,7 @@ class Judgement {
     this.flag(
       'teleports',
       what,
-      `${moved} in one frame (frame ${i}, ${longer.toFixed(0)}ms after the one before; the curve allows ${curve.shown(budget)})`
+      `${moved} in one frame (frame ${i}, ${longest.toFixed(0)}ms after the one before; the curve allows ${curve.shown(budget)})`
     )
   }
 
