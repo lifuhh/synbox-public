@@ -17,7 +17,9 @@
 // A drag is measured from where the row stood at the press, and the notes say when each press landed: under load one
 // comes late, and the row's own step up to it counted against the hand (2026-12-26: 47px for 420).
 //
-// A press that landed on a row already at rest is tried again on the next step, then is no sample.
+// A press that landed on a row already at rest is tried again on the next step, then is no sample. A flick counts as
+// caught only while the row stands between two songs: a tap just after it came to rest on one is a tap on that song,
+// and opens it (2026-12-27: counted as a fault for 60ms after the last frame that moved).
 
 import type { Page } from 'playwright'
 
@@ -48,11 +50,14 @@ interface Press {
   /** Since the row began to move, and where it stood */
   intoMs: number
   rowX: number
+  /** From the row's middle to the nearest song's: a flick ends on one, so until then it still glides */
+  offPx: number
 }
 
 declare global {
   interface Window {
     __rowTap?: { movedAt: number; press: Press | null; startedAt: number }
+    __rowTapOff?: () => number
   }
 }
 
@@ -84,16 +89,36 @@ const watchRow = () => {
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function is there
+  const offMiddle = (row: Element) => {
+    const middle = row.scrollLeft + row.clientWidth / 2
+    return Math.min(
+      ...[...row.children].map((slide) =>
+        slide instanceof HTMLElement
+          ? Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - middle)
+          : Number.POSITIVE_INFINITY
+      )
+    )
+  }
+  window.__rowTapOff = () => {
+    const row = document.querySelector('[data-bench=carousel]')
+    if (row === null) {
+      throw new TypeError('no row')
+    }
+    return offMiddle(row)
+  }
   const note = ({ target }: Event) => {
     const link =
       target instanceof Element
         ? target.closest('[data-bench=carousel-slide]')
         : null
     const now = performance.now()
+    const row = document.querySelector('[data-bench=carousel]')
     seen.press = {
       intoMs: Math.round(now - seen.startedAt),
       moving: now - seen.movedAt < MOVING_MS,
-      rowX: document.querySelector('[data-bench=carousel]')?.scrollLeft ?? 0,
+      offPx: row === null ? 0 : offMiddle(row),
+      rowX: row?.scrollLeft ?? 0,
       song: link?.getAttribute('href') ?? null,
     }
   }
@@ -146,20 +171,12 @@ const songAt = async (page: Page) =>
 
 const offCentre = async (page: Page) => {
   await still(page)
-  return await page.evaluate((selector) => {
-    const row = document.querySelector(selector)
-    if (!(row instanceof HTMLElement)) {
+  return await page.evaluate(() => {
+    if (window.__rowTapOff === undefined) {
       throw new TypeError('no row')
     }
-    const middle = row.scrollLeft + row.clientWidth / 2
-    return Math.min(
-      ...[...row.children].map((slide) =>
-        slide instanceof HTMLElement
-          ? Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - middle)
-          : Number.POSITIVE_INFINITY
-      )
-    )
-  }, ROW)
+    return window.__rowTapOff()
+  })
 }
 
 /** A finger drawn over the row in `ms`, by `dx` and `dy`, from the middle; its lift is a flick's unless it rests */
@@ -271,7 +288,8 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
   const caught = async (
     what: string,
     start: () => Promise<void>,
-    act: () => Promise<void>
+    act: () => Promise<void>,
+    inTime = ({ moving }: Press) => moving
   ): Promise<Press> => {
     for (let attempt = 0; attempt < TRIES; attempt += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one try after another
@@ -280,7 +298,7 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
       await act()
       // oxlint-disable-next-line no-await-in-loop -- as above
       const seen = await press()
-      if (seen?.moving === true && seen.song !== null) {
+      if (seen && inTime(seen) && seen.song !== null) {
         return seen
       }
       // oxlint-disable-next-line no-await-in-loop -- as above
@@ -346,7 +364,7 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
     }
 
     const flicked = 'a tap that caught a flick'
-    await caught(
+    const flick = await caught(
       flicked,
       async () => {
         await still(page)
@@ -355,7 +373,11 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
       async () => {
         await page.waitForTimeout(80)
         await tap()
-      }
+      },
+      ({ moving, offPx }) => moving && offPx > OFF_PX
+    )
+    landed.push(
+      `${flick.intoMs} (the flick, ${Math.round(flick.offPx)}px short)`
     )
     await page.waitForTimeout(700)
     if (path() !== '/') {

@@ -24,6 +24,11 @@
 // change is put back on the block and made again once the player holds still (REDOS times at most; `redos`), and one
 // the player moved under on every attempt leaves no sample, which `check` retries. Every drag's frames are kept in the
 // run's frames.json.
+//
+// Each target starts from the block in the middle, looked at, not assumed: of 109 recorded runs on a phone on its side
+// (2026-12-25 to 27) it stood within 1px of the middle in 105, and the two that failed were among the four where the
+// drag that takes it there had left it 34 to 62px off. A block that isn't there is taken there again, REDOS times at
+// most, then no sample.
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -47,6 +52,8 @@ const OVERLAP_PX = 1
 const LIMIT_MS = 240_000
 /** Moves per drag, a frame apart */
 const STEPS = 24
+/** The block's middle this close to the stage's is in the middle (1px at most in the runs above) */
+const MIDDLE_PX = 3
 /** A drop's places come to rest: the drag's end, a 200ms ease, any settle the app does after a drop */
 const SETTLE_MS = 1000
 /** The player holds still: its time moves no more than this under a drag, and stays put this long before a redo */
@@ -840,6 +847,43 @@ const undockOnce = async (
   )
 }
 
+/** The docked block in the middle of the stage, dragged there while it isn't */
+const toMiddle = async (
+  page: Page,
+  label: string,
+  notes: string[],
+  drags: Drag[]
+) => {
+  let off = 0
+  for (let attempt = 0; attempt <= REDOS + 1; attempt += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one drag after the other
+    const from = await measure(page)
+    if (from.block === null) {
+      throw new Error("the rows' block isn't drawn")
+    }
+    off = (from.block.top + from.block.bottom - from.layer.bottom) / 2
+    if (Math.abs(off) <= MIDDLE_PX) {
+      return
+    }
+    if (attempt > REDOS) {
+      break
+    }
+    if (attempt > 0) {
+      notes.push(
+        `${label}: the block stood ${px(off)}px off the middle after a drag there; dragged again`
+      )
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the player settles before the next drag
+      await playerStill(page)
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one drag after the other
+    const frames = await recordedDrag(page, ROWS, -off)
+    drags.push({ frames, from, what: `${label}, the block to the middle` })
+  }
+  throw new Error(
+    `${label}: the block stood ${px(off)}px off the middle after ${REDOS + 1} drags there`
+  )
+}
+
 /** The owner's case in one view, at one size on one line: the docked block to the middle of the stage, then each target and back */
 const undockAtSize = async (
   surface: Surface,
@@ -853,17 +897,9 @@ const undockAtSize = async (
 ) => {
   const { page, close } = await dockedPage(surface, turned, url, setup)
   try {
-    const first = await measure(page)
-    if (first.block === null) {
-      throw new Error("the rows' block isn't drawn")
-    }
-    await dragBy(
-      page,
-      ROWS,
-      first.layer.bottom / 2 - (first.block.top + first.block.bottom) / 2
-    )
-    await page.waitForTimeout(SETTLE_MS)
     for (const target of TARGETS) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one drag at a time, each from the middle
+      await toMiddle(page, setup.label, notes, drags)
       // oxlint-disable-next-line eslint/no-await-in-loop -- one drag at a time, each from where the last left things
       await undockOnce(page, target, setup.label, tally, notes, drags)
     }

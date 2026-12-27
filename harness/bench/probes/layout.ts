@@ -20,7 +20,6 @@ import {
   SAFARI_PORTRAIT,
   YOUTUBE_IFRAME_API,
 } from '../engines/browser'
-import type { Audit } from '../engines/recorder'
 import { isRecord, parseJson } from '../json'
 import type { BenchContext, Sample, Surface } from '../types'
 import { ICON_ALIGN_LIMIT_PX, iconTextOffsets } from './icon-align'
@@ -1516,6 +1515,18 @@ const openState = async (
   }
 }
 
+/** What the state opened must still be open once the audit has looked, or it would pass on the page at rest */
+const stillOpen = async (page: Page, state: OpenedState): Promise<void> => {
+  const opened = state.steps.findLast((step) => 'shows' in step)
+  if (opened !== undefined && 'shows' in opened) {
+    await onScreen(page, opened.shows, 0).catch((error: unknown) => {
+      throw new Error(
+        `opened state "${state.name}" closed again before the audit: ${error instanceof Error ? error.message : String(error)}`
+      )
+    })
+  }
+}
+
 interface Audited {
   samples: Sample[]
   errors: string[]
@@ -1609,22 +1620,19 @@ const auditOnce = async (
         window.__bench.rest()
       })
       await openState(page, state, surface.kind === 'phone')
-      unsettled = await settle(page)
-      // What the state opened must still be open when the audit looks, or the audit would pass on the page at rest
-      const opened = state.steps.findLast((step) => 'shows' in step)
-      if (opened !== undefined && 'shows' in opened) {
-        await onScreen(page, opened.shows, 0).catch((error: unknown) => {
-          throw new Error(
-            `opened state "${state.name}" closed again before the audit: ${error instanceof Error ? error.message : String(error)}`
-          )
-        })
-      }
+      await settle(page)
     }
     at.step = 'auditing'
-    const audit: Audit = await page.evaluate(
-      (s) => window.__bench.audit(s),
-      safe
-    )
+    // At rest and audited in one turn of the page: between two calls from here a busy machine let 1.8 s pass, and the
+    // audit caught the player's rail sliding away as its controls hid (2026-12-26 and 27: six buttons in an inset)
+    const { audit, moving } = await page.evaluate(async (s) => {
+      const why = await window.__bench.settle(5000)
+      return { audit: window.__bench.audit(s), moving: why }
+    }, safe)
+    unsettled = moving
+    if (state !== undefined) {
+      await stillOpen(page, state)
+    }
     // An open menu or popover sits next to what can be seen of its button: the button's box when it paints a
     // surface, else its icons and text (a bare glyph's box is mostly empty). Farther than DETACHED_MENU_PX reads as
     // a pane from nowhere (owner, 2026-10-26, and on a turned page 2026-10-25). A popover that names an anchor

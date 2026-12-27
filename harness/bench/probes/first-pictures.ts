@@ -9,6 +9,11 @@
 // then by itself (2 of 16 loads in December 2026, 9 of 16 before that): a row that takes it for a width opens on
 // another song, jumps, and the picture marked first is not the one on screen.
 //
+// A song can be in the row and in another of Home's lists, and that list may ask for its picture first: which list
+// is in first varies from load to load (2 of 10 on a desktop with the row's answer held back 400ms, 2026-12-26). So
+// `aheadOfLargest` leaves out the pictures another list had before the row came, also those it has dropped since: the
+// gallery draws rows under a page that is still short, and drops them once the lists above it are in.
+//
 // Then the page is turned (on desktop, its window made smaller) and turned back: the row keeps its song.
 
 import type { Page } from 'playwright'
@@ -16,10 +21,13 @@ import type { Page } from 'playwright'
 import { open } from '../engines/browser'
 import type { BenchContext, Sample, Surface } from '../types'
 
-const LIMIT_MS = 60_000
+const LIMIT_MS = 90_000
 const ROW_MS = 20_000
 // The row's place and its first requests have settled within this, and it has not moved on by itself yet (6 s)
 const SETTLED_MS = 1500
+// Looked at later than this after its first card, the row may have moved on: the page is opened again, OPENINGS at most
+const STILL_MS = 5500
+const OPENINGS = 4
 // A turn is drawn, and the row put on its song again, within this
 const TURNED_MS = 400
 // A window the row lays out smaller in, where a page has no other way up
@@ -66,7 +74,7 @@ const widthAfterLayout = () => {
   }
 }
 
-// In the page: the row's pictures by address, and the one under its middle
+// In the page: the row's pictures by address, the one under its middle, and every picture another list had before it
 const look = () => {
   const row = document.querySelector('[data-bench=carousel]')
   const view = row?.getBoundingClientRect()
@@ -91,10 +99,33 @@ const look = () => {
   })
   return {
     centred: centred?.src ?? null,
+    elsewhere: performance
+      .getEntriesByType('mark')
+      .filter(({ name }) => name.startsWith('elsewhere '))
+      .map(({ name }) => name.slice('elsewhere '.length)),
     marked: centred?.getAttribute('fetchpriority') === 'high',
     onScreen: onScreen.map((image) => image.src),
     row: covers.map((cover) => cover.src),
   }
+}
+
+// In the page, before its scripts: marks each picture another list has until the row's first is there, and then that
+const watchLists = () => {
+  const elsewhere = new Set<string>()
+  const watcher = new MutationObserver(() => {
+    for (const image of document.images) {
+      if (image.closest('[data-bench=carousel]') !== null) {
+        watcher.disconnect()
+        performance.mark('row')
+        return
+      }
+      if (!elsewhere.has(image.src)) {
+        elsewhere.add(image.src)
+        performance.mark(`elsewhere ${image.src}`)
+      }
+    }
+  })
+  watcher.observe(document, { childList: true, subtree: true })
 }
 
 // How many of a turn and the turn back leave the row on another song
@@ -122,7 +153,8 @@ const turnsAway = async (page: Page, surface: Surface) => {
   return away
 }
 
-const visit = async (origin: string, surface: Surface, early: boolean) => {
+// Null where the machine looked too late to say (STILL_MS)
+const visitOnce = async (origin: string, surface: Surface, early: boolean) => {
   // A route never sees what a service worker fetches
   const { context, page, close } = await open(surface, {
     serviceWorkers: 'block',
@@ -132,6 +164,7 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     await context.route(PICTURE, (route) => {
       asked.push(route.request().url())
     })
+    await page.addInitScript(watchLists)
     if (early) {
       await page.addInitScript(widthAfterLayout)
     }
@@ -143,7 +176,16 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     })
     await page.waitForTimeout(SETTLED_MS)
     const beside = [...asked]
-    const { centred, marked, onScreen, row } = await page.evaluate(look)
+    const { centred, elsewhere, marked, onScreen, row } =
+      await page.evaluate(look)
+    const since = await page.evaluate(
+      () =>
+        performance.now() -
+        (performance.getEntriesByName('row')[0]?.startTime ?? 0)
+    )
+    if (since > STILL_MS) {
+      return null
+    }
     if (centred === null) {
       throw new Error('no sample: no recommendation under the row’s middle')
     }
@@ -151,16 +193,31 @@ const visit = async (origin: string, surface: Surface, early: boolean) => {
     if (at === -1) {
       throw new Error('no sample: the centred picture was not asked for')
     }
+    const ahead = beside.slice(0, at).filter((url) => row.includes(url))
     return {
-      ahead: beside.slice(0, at).filter((url) => row.includes(url)).length,
+      ahead: ahead.filter((url) => !elsewhere.includes(url)).length,
       beside: beside.length - 1,
       marked,
       offScreen: beside.filter((url) => !onScreen.includes(url)).length,
+      shared: ahead.filter((url) => elsewhere.includes(url)).length,
       turnedAway: await turnsAway(page, surface),
     }
   } finally {
     await close()
   }
+}
+
+const visit = async (origin: string, surface: Surface, early: boolean) => {
+  for (let opening = 0; opening < OPENINGS; opening += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one opening after the other
+    const seen = await visitOnce(origin, surface, early)
+    if (seen !== null) {
+      return seen
+    }
+  }
+  throw new Error(
+    `machine stalled: the row was looked at over ${STILL_MS}ms after it came, on all ${OPENINGS} openings`
+  )
 }
 
 const run = async (origin: string, surface: Surface): Promise<Sample> => {
@@ -186,6 +243,12 @@ const run = async (origin: string, surface: Surface): Promise<Sample> => {
         .map(
           ({ ahead, name }) =>
             `aheadOfLargest: ${ahead} of the row's pictures asked for before the one on screen, the row ${name}`
+        ),
+      ...pages
+        .filter(({ shared }) => shared > 0)
+        .map(
+          ({ name, shared }) =>
+            `not counted: ${shared} asked for earlier that another list had first, the row ${name}`
         ),
       ...pages
         .filter(({ turnedAway }) => turnedAway > 0)
