@@ -363,16 +363,20 @@ const scopeOf = (
 const ranOn = (r: Result): string =>
   `tree ${r.tree.slice(0, 8)} (${r.branch} ${r.sha.slice(0, 8)}, ${r.at.slice(0, 16)}Z)`
 
-/** Every kept audit by the tree it ran on */
+/** Every kept audit by the tree it ran on, with the time of that tree's oldest */
 const describeKept = (kept: Standing['kept']): string => {
-  const byTree = new Map<string, string[]>()
+  const byTree = new Map<string, { ids: string[]; oldest: Result }>()
   for (const [id, r] of kept) {
-    byTree.set(ranOn(r), [...(byTree.get(ranOn(r)) ?? []), id])
+    const seen = byTree.get(r.tree)
+    byTree.set(r.tree, {
+      ids: [...(seen?.ids ?? []), id],
+      oldest: seen !== undefined && seen.oldest.at < r.at ? seen.oldest : r,
+    })
   }
-  return [...byTree]
+  return [...byTree.values()]
     .map(
-      ([tree, ids]) =>
-        `kept ${ids.length} from ${tree}, nothing they depend on differs:\n  ${ids.join(' ')}\n`
+      ({ ids, oldest }) =>
+        `kept ${ids.length} from ${ranOn(oldest)}, nothing they depend on differs:\n  ${ids.join(' ')}\n`
     )
     .join('')
 }
