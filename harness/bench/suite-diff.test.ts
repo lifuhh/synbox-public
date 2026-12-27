@@ -6,6 +6,13 @@ import { describe, expect, test } from 'vite-plus/test'
 import { changedAudits } from './suite-diff'
 
 const real = readFileSync(path.join(import.meta.dirname, 'suite.ts'), 'utf-8')
+/** `real` with one text swapped; an error when suite.ts no longer has it */
+const swap = (from: string, to: string, text = real) => {
+  if (!text.includes(from)) {
+    throw new Error(`suite.ts no longer has: ${from}`)
+  }
+  return text.replace(from, to)
+}
 const probe = (name: string) => `harness/bench/probes/${name}.ts`
 const changed = (after: string) => {
   expect(after).not.toBe(real)
@@ -15,15 +22,14 @@ const changed = (after: string) => {
 
 describe('which audits a change to suite.ts alters', () => {
   test('an audit added runs itself, not the ones already there', () => {
-    const after = real
-      .replace(
-        "import { buildSize } from './probes/size'",
-        "import { buildSize } from './probes/size'\nimport { newAudit } from './probes/new'"
+    const after = swap(
+      "import { buildSize } from './probes/size'",
+      "import { buildSize } from './probes/size'\nimport { newAudit } from './probes/new'",
+      swap(
+        'export const SUITE: Benchmark[] = [',
+        "export const SUITE: Benchmark[] = [\n  { id: 'new', metrics: [count('x')], run: newAudit, scope: probe('new', ['/']) },"
       )
-      .replace(
-        '  ...ALL_VIEWS.map(pressRelease),',
-        "  ...ALL_VIEWS.map(pressRelease),\n  { id: 'new', metrics: [count('x')], run: newAudit, scope: probe('new', ['/']) },"
-      )
+    )
     expect(changed(after)).toEqual([probe('new')])
   })
 
@@ -31,7 +37,7 @@ describe('which audits a change to suite.ts alters', () => {
     // PAGE_CHANGE: the shell the two page-change audits observe
     expect(
       changed(
-        real.replace(
+        swap(
           "  'src/components/shared/route-arrival.tsx',\n",
           "  'src/components/shared/route-arrival.tsx',\n  'src/x.ts',\n"
         )
@@ -39,18 +45,13 @@ describe('which audits a change to suite.ts alters', () => {
     ).toEqual([probe('dock-nav'), probe('nav-motion')])
     // `count` makes the metrics of nearly all of them
     expect(
-      changed(real.replace("  unit: 'count',", "  unit: 'ms',")).length
+      changed(swap("  unit: 'count',", "  unit: 'ms',")).length
     ).toBeGreaterThan(20)
   })
 
   test('a metric no longer gated runs its audit', () => {
     expect(
-      changed(
-        real.replace(
-          "count('shadedControls')",
-          "count('shadedControls', false)"
-        )
-      )
+      changed(swap("count('shadedControls')", "count('shadedControls', false)"))
     ).toEqual([probe('control-shade')])
   })
 
