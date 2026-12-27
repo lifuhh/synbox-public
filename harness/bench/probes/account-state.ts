@@ -11,6 +11,7 @@
 // - leftByDeleted: /api/me says nobody because the account was deleted (/api/me/deleted says so, src/lib/deleted-account.tsx).
 //   How many stores of the device still hold its things, of every kind the app keeps (storage, databases, caches), one
 //   of them a store the app has no name for. The device's own volume must stay.
+// - leftBySignOut: the same device, and the listener presses Sign Out: the stores that still hold the account's things.
 //
 // Each is a count, 0 when nothing is lost. A page whose sign-in check was never asked, or an expired session that
 // shows no Sign In, measured nothing: an error, not a pass.
@@ -35,6 +36,7 @@ export const ACCOUNT_STATE_FINDINGS = [
   'lostChanges',
   'leakedChanges',
   'leftByDeleted',
+  'leftBySignOut',
 ] as const
 
 const SAVED = {
@@ -97,6 +99,13 @@ type Answer =
       /** Empty unless given */
       library?: typeof GONE_LIBRARY
     }
+
+const SIGNED_IN: Answer = {
+  afterMs: 0,
+  kind: 'account',
+  library: GONE_LIBRARY,
+  me: BENCH_ACCOUNT,
+}
 
 const device = async (view: View) => {
   const { page, close } = await open(view.surface, { serviceWorkers: 'block' })
@@ -317,91 +326,135 @@ const stillHeld = async (page: Page) =>
     }
   )
 
+const holdsAll = async (page: Page) => {
+  const seeded = await stillHeld(page)
+  if (!KINDS.every((kind) => seeded.includes(kind))) {
+    throw new Error(`only ${seeded.join(', ')} held before the account left`)
+  }
+}
+
+/** Something of the account's in every store, its session ended */
+const fill = async (
+  { page, setAnswer }: { page: Page; setAnswer: (next: Answer) => void },
+  origin: string
+) => {
+  setAnswer(SIGNED_IN)
+  await page.goto(`${origin}/library`, { waitUntil: 'load' })
+  // Its library is here, and its settings' first sync has noted whose they are
+  await page.waitForFunction(
+    (id) =>
+      localStorage.getItem('prefsOwner') !== null &&
+      localStorage.getItem('playlists')?.includes(id) === true,
+    GONE.videoId
+  )
+  // Its session ends before the rest is put there: signed in, the app brings the offline songs in line with the
+  // account's, and would take this one away
+  setAnswer({ kind: 'nobody' })
+  await page.reload({ waitUntil: 'load' })
+  await page.evaluate(
+    async ({ left, leftInTab, song, volume }) => {
+      for (const [key, value] of Object.entries(left)) {
+        localStorage.setItem(key, JSON.stringify(value))
+      }
+      for (const [key, value] of Object.entries(leftInTab)) {
+        sessionStorage.setItem(key, JSON.stringify(value))
+      }
+      localStorage.setItem('playerVolume', volume)
+      const avatars = await caches.open('avatars')
+      await avatars.put(`/${song.videoId}`, new Response('a picture'))
+      // oxlint-disable-next-line promise/avoid-new -- IndexedDB reports through events
+      await new Promise((resolve, reject) => {
+        const opening = indexedDB.open('synbox-offline')
+        opening.addEventListener('upgradeneeded', () => {
+          opening.result.createObjectStore('songs')
+        })
+        opening.addEventListener('error', reject)
+        opening.addEventListener('success', () => {
+          const saving = opening.result.transaction('songs', 'readwrite')
+          saving.objectStore('songs').put(song, song.videoId)
+          saving.addEventListener('error', reject)
+          saving.addEventListener('complete', () => {
+            opening.result.close()
+            resolve(null)
+          })
+        })
+      })
+    },
+    {
+      left: LEFT,
+      leftInTab: LEFT_IN_TAB,
+      song: GONE,
+      volume: DEVICES_VOLUME,
+    }
+  )
+  await holdsAll(page)
+}
+
+/** What is still held a moment after the account left */
+const leftAfter = async (page: Page) => {
+  await page.waitForTimeout(WATCH_MS)
+  if (
+    (await page.evaluate(() => localStorage.getItem('playerVolume'))) !==
+    DEVICES_VOLUME
+  ) {
+    throw new Error('the device lost its own volume')
+  }
+  return await stillHeld(page)
+}
+
 /** The account was deleted: the stores that still hold its things once the device has been told */
 const deleted = async (view: View, origin: string) => {
   const { close, page, setAnswer } = await device(view)
   try {
-    setAnswer({
-      afterMs: 0,
-      kind: 'account',
-      library: GONE_LIBRARY,
-      me: BENCH_ACCOUNT,
-    })
-    await page.goto(`${origin}/library`, { waitUntil: 'load' })
-    // Its library is here, and its settings' first sync has noted whose they are
-    await page.waitForFunction(
-      (id) =>
-        localStorage.getItem('prefsOwner') !== null &&
-        localStorage.getItem('playlists')?.includes(id) === true,
-      GONE.videoId
-    )
-    // Its session ends before the rest is put there: signed in, the app brings the offline songs in line with the
-    // account's, and would take this one away
-    setAnswer({ kind: 'nobody' })
-    await page.reload({ waitUntil: 'load' })
-    await page.evaluate(
-      async ({ left, leftInTab, song, volume }) => {
-        for (const [key, value] of Object.entries(left)) {
-          localStorage.setItem(key, JSON.stringify(value))
-        }
-        for (const [key, value] of Object.entries(leftInTab)) {
-          sessionStorage.setItem(key, JSON.stringify(value))
-        }
-        localStorage.setItem('playerVolume', volume)
-        const avatars = await caches.open('avatars')
-        await avatars.put(`/${song.videoId}`, new Response('a picture'))
-        // oxlint-disable-next-line promise/avoid-new -- IndexedDB reports through events
-        await new Promise((resolve, reject) => {
-          const opening = indexedDB.open('synbox-offline')
-          opening.addEventListener('upgradeneeded', () => {
-            opening.result.createObjectStore('songs')
-          })
-          opening.addEventListener('error', reject)
-          opening.addEventListener('success', () => {
-            const saving = opening.result.transaction('songs', 'readwrite')
-            saving.objectStore('songs').put(song, song.videoId)
-            saving.addEventListener('error', reject)
-            saving.addEventListener('complete', () => {
-              opening.result.close()
-              resolve(null)
-            })
-          })
-        })
-      },
-      {
-        left: LEFT,
-        leftInTab: LEFT_IN_TAB,
-        song: GONE,
-        volume: DEVICES_VOLUME,
-      }
-    )
-    const seeded = await stillHeld(page)
-    if (!KINDS.every((kind) => seeded.includes(kind))) {
-      throw new Error(`only ${seeded.join(', ')} held before the deletion`)
-    }
+    await fill({ page, setAnswer }, origin)
     setAnswer({ deleted: true, kind: 'nobody' })
     await page.reload({ waitUntil: 'load' })
-    await page.waitForTimeout(WATCH_MS)
-    if (
-      (await page.evaluate(() => localStorage.getItem('playerVolume'))) !==
-      DEVICES_VOLUME
-    ) {
-      throw new Error('the device lost its own volume')
+    return await leftAfter(page)
+  } finally {
+    await close()
+  }
+}
+
+/** The listener is back, and signs out: the stores that still hold the account's things */
+const signedOut = async (view: View, origin: string) => {
+  const { close, page, setAnswer } = await device(view)
+  try {
+    await fill({ page, setAnswer }, origin)
+    // Never answered: the offline sync waits for it, and leaves the songs put there alone
+    await page.route(/\/api\/me\/songs$/u, async () => {
+      await page.waitForTimeout(LIMIT_MS)
+    })
+    let ended = false
+    await page.route(/\/api\/auth\/sign-out$/u, async (route) => {
+      ended = true
+      setAnswer({ kind: 'nobody' })
+      await route.fulfill({ json: { success: true } })
+    })
+    setAnswer(SIGNED_IN)
+    await page.goto(`${origin}/you`, { waitUntil: 'load' })
+    const button = page.getByRole('button', { exact: true, name: 'Sign Out' })
+    await button.waitFor()
+    await holdsAll(page)
+    await button.click()
+    const left = await leftAfter(page)
+    if (!ended) {
+      throw new Error('Sign Out never ended the session')
     }
-    return await stillHeld(page)
+    return left
   } finally {
     await close()
   }
 }
 
 const run = async (view: View, origin: string): Promise<Sample> => {
-  const [looks, own, other, left] = await Promise.all([
+  const [looks, own, other, left, leftOut] = await Promise.all([
     Promise.all(
       PAGES.map(async (pathname) => await signedOutLook(view, origin, pathname))
     ),
     expired(view, origin),
     replaced(view, origin),
     deleted(view, origin),
+    signedOut(view, origin),
   ])
   const flips = looks.filter((look) => look !== null)
   const notes = flips.map((look) => `signedOutPages: ${look}`)
@@ -421,11 +474,15 @@ const run = async (view: View, origin: string): Promise<Sample> => {
   if (left.length > 0) {
     notes.push(`leftByDeleted: the account was deleted: ${left.join(', ')}`)
   }
+  if (leftOut.length > 0) {
+    notes.push(`leftBySignOut: signed out: ${leftOut.join(', ')}`)
+  }
   return {
     notes,
     values: {
       leakedChanges: other.sent || other.kept ? 1 : 0,
       leftByDeleted: left.length,
+      leftBySignOut: leftOut.length,
       lostChanges: own.sent ? 0 : 1,
       lostSongs: own.shown && own.kept ? 0 : 1,
       signedOutPages: flips.length,
