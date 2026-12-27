@@ -33,8 +33,11 @@ const leave = async () => {
   }
   const sent = await sendChanges()
   if (accountNow().state !== 'user') {
-    // The session had run out: its unsent changes wait here for the account
-    refuse('Your Sign-In Ran Out', 'Sign in again to save your latest changes')
+    // The session had run out: what is unsent waits here for the account
+    refuse(
+      'Already Signed Out',
+      'Your songs are still here. To clear them, sign in and sign out again'
+    )
     return
   }
   // What clears the device is at hand before the session ends, or it could end with everything still here

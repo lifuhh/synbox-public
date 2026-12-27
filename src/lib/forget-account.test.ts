@@ -298,7 +298,7 @@ test.each([
   expect(held(sessionStorage)).toEqual(before)
   expect(caches.has('avatars')).toBe(true)
   expect(toasts).toEqual([
-    session === null ? 'Your Sign-In Ran Out' : 'Couldn’t Sign Out',
+    session === null ? 'Already Signed Out' : 'Couldn’t Sign Out',
   ])
 })
 
