@@ -84,6 +84,19 @@ export const parseEntries = (raw: unknown): WhatsNewEntry[] => {
   return entries
 }
 
+// The entries with the newest one undated again when a release dated it and stopped before it went live: `live` is
+// the ids the site already has. One dated `today` stays, as it ships as it is
+export const reopenEntry = (
+  entries: readonly WhatsNewEntry[],
+  live: readonly string[],
+  today: string | null
+): WhatsNewEntry[] => {
+  const [next, ...shipped] = entries
+  return next === undefined || next.date === today || live.includes(next.id)
+    ? [...entries]
+    : [{ ...next, date: null }, ...shipped]
+}
+
 // The entries as a release on `date` ships them: the undated one gets the date. When the day already has the fixes
 // line, the undated entry drops its own, and an entry that was nothing else is dropped whole: listeners aren't told
 // the same thing twice in a day

@@ -4,6 +4,7 @@ import raw from './entries.json'
 import {
   parseEntries,
   recentCount,
+  reopenEntry,
   shipEntries,
   shipUnannounced,
   whatsNewUnread,
@@ -48,6 +49,21 @@ const entry = (id: string, date: string | null) => ({
 const long = (date: string | null) => ({
   ...entry('long', date),
   items: ['a', 'b', 'c', 'd', 'e', 'f'],
+})
+
+describe('reopenEntry', () => {
+  const stamped = [entry('b', '2026-11-28'), entry('a', '2026-11-20')]
+  test('an entry a stopped release dated ships on the day it goes live', () => {
+    const [next] = shipEntries(
+      reopenEntry(stamped, ['a'], '2026-11-29'),
+      '2026-11-29'
+    )
+    expect(next).toMatchObject({ date: '2026-11-29', id: 'b' })
+  })
+
+  test('one listeners already have keeps its date', () => {
+    expect(reopenEntry(stamped, ['b', 'a'], '2026-11-29')).toEqual(stamped)
+  })
 })
 
 describe('parseEntries', () => {
