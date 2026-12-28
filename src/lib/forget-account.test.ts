@@ -13,6 +13,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
+// The first test loads the whole app, over 5 s on a busy machine. Cut off there, it runs on into the tests after it
+vi.setConfig({ testTimeout: 30_000 })
+
 const SONG = {
   author: 'YOASOBI',
   thumbnailUrl: '',
