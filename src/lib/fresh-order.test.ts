@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import type { Shown } from './fresh-order'
 import { freshOrder } from './fresh-order'
 import type { Random } from './listening/shuffle'
+
+// 12,000 visits are drawn: under a second, but over 5 on a busy machine
+vi.setConfig({ testTimeout: 60_000 })
 
 // Park–Miller's minimal standard generator, seeded, so each run checks the same visits
 const MODULUS = 2_147_483_647
