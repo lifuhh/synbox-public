@@ -31,7 +31,7 @@ Removing these is half the job: a screen stripped bare reads as empty, not refin
 | Rule | Value | Source |
 | --- | --- | --- |
 | Faces | One UI family plus its Japanese partner; a second face only for one job (monospace for IDs and code in admin). Never three | [2.1.5 §9.1, rule: font-count] |
-| Faces load | Every web face the tokens name loads; the reader's system stack is deliberate | [check: font-load] |
+| Faces load | Every web face the tokens name loads; the reader's system stack is deliberate, and so is the UI's Japanese in the device's own Hiragino where it has it (`--font-ui`) | [check: font-load] |
 | Screen title (h1) | 18-32px, 20-24px on a phone; review above 34px (28 on a phone) | [2.1.5 §4.3, §12] |
 | Card or row title | 14-24px at 500-600, about 16 typical | [2.1.5 §9.1] |
 | Body, rows, cells | 13-16px. Synbox body 16 [now: --text-body], labels 15 [now: --text-label] | [2.1.5 §9.1] |

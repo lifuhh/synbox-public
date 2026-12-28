@@ -13,7 +13,6 @@ import {
   useKaraokeIds,
 } from '@/lib/react-query/queries-and-mutations'
 import { compactCount, useListensOf } from '@/lib/song-stats'
-import { useTitleFonts } from '@/lib/title-fonts'
 import type { ChartSong, CssVars } from '@/types'
 
 // A row: a 72×41 thumbnail (16:9), then the title on one 20px line over the rank, YouTube views and Synbox listens on one 16px
@@ -207,8 +206,6 @@ const LandingPageCharts: React.FC = () => {
   const { data: listens } = useListensOf(karaokeSongs)
   // State, not a ref: the rows near its view are found once it exists
   const [box, setBox] = useState<HTMLElement | null>(null)
-  // The rows below the list's view are not rendered, so their titles' fonts come ahead of its scroll
-  useTitleFonts(chartsData?.map((song) => song.title).join('') ?? '')
 
   return (
     <section
