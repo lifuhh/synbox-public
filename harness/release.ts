@@ -28,6 +28,7 @@ import { parseArgs } from 'node:util'
 import {
   BUG_FIXES,
   parseEntries,
+  reopenEntry,
   shipEntries,
   shipUnannounced,
 } from '../src/lib/whats-new/model'
@@ -54,13 +55,19 @@ const NOT_APP = [
   ':(exclude).claude',
 ]
 
+// Set for the copy that does the release (runCurrent)
+const CURRENT = 'SYNBOX_RELEASE_CURRENT'
+
+// Only that copy judges the flags: the one that is started may be older than a flag staging's copy knows
 const { values: flags } = parseArgs({
+  allowPositionals: process.env[CURRENT] !== '1',
   options: {
     'dry-run': { type: 'boolean' },
     'no-preview': { type: 'boolean' },
     'no-whats-new': { type: 'boolean' },
     preview: { type: 'boolean' },
   },
+  strict: process.env[CURRENT] === '1',
 })
 
 const run = (
@@ -466,9 +473,16 @@ const whatsNew = (dir: string): WhatsNewEntry | null => {
     return null
   }
   const raw = readFileSync(path.join(dir, ENTRIES), 'utf-8')
-  const entries = parseEntries(JSON.parse(raw))
-  const [next] = entries
+  const live = parseEntries(
+    JSON.parse(git('show', `origin/main:${ENTRIES}`))
+  ).map(({ id }) => id)
   const date = today()
+  const entries = reopenEntry(
+    parseEntries(JSON.parse(raw)),
+    live,
+    flags['no-whats-new'] === true ? null : date
+  )
+  const [next] = entries
   if (flags['no-whats-new'] === true) {
     shipNoEntry(dir, entries)
     return null
@@ -651,7 +665,6 @@ const release = () => {
 // ran a copy from before the What's New step: the entry shipped undated and nothing said so. So the copy that is
 // started only takes the lock, brings the release worktree to staging's tip and runs that tree's release.ts with
 // the same arguments; that one, marked by CURRENT, does the release
-const CURRENT = 'SYNBOX_RELEASE_CURRENT'
 const runCurrent = () => {
   git('fetch', '--quiet', 'origin')
   const dir = stagingWorktree()
