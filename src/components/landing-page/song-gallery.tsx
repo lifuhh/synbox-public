@@ -15,7 +15,6 @@ import { useGallerySongs } from '@/lib/react-query/queries-and-mutations'
 import { scrollMotion } from '@/lib/reduced-motion'
 import { markStuck } from '@/lib/stuck-row'
 import type { LibraryListSong } from '@/lib/synbox-flask/discovery'
-import { useTitleFonts } from '@/lib/title-fonts'
 import type { CssVars } from '@/types'
 
 // The gallery is part of the page's own scroll, so a finger on it never gets caught in a box inside the page.
@@ -251,8 +250,6 @@ const SongGallery = () => {
   const scroller = section?.closest<HTMLElement>('[data-scroll-top]') ?? null
   const title = useRef<HTMLHeadingElement>(null)
   const shown = use(PageShown)
-  // Only the rows near the view exist, so the titles' fonts come ahead of the scroll
-  useTitleFonts(songs.map((song) => `${song.title}${song.author}`).join(''))
 
   // data-stuck is set on the title as the page scrolls, not through React state: a render later, a fast fling
   // had already carried cards under a see-through title for a frame or two

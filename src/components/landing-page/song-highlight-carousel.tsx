@@ -13,7 +13,6 @@ import { loopCopies } from '@/lib/carousel-motion'
 import { markShown } from '@/lib/fresh-order'
 import { PageShown } from '@/lib/page-shown'
 import { useGetLandingPagePlaylist } from '@/lib/react-query/queries-and-mutations'
-import { useTitleFonts } from '@/lib/title-fonts'
 import type { CssVars, formattedYoutubeVideoItemForCarousel } from '@/types'
 import { cn } from '@/utils/cn'
 
@@ -161,7 +160,6 @@ const SongHighlightCarousel = () => {
   const [area, setArea] = useState<HTMLElement | null>(null)
   const songs = playlistData ?? []
   const count = songs.length
-  useTitleFonts(songs.map((song) => `${song.title}${song.channel}`).join(''))
   const copies = loopCopies(count, LOOP_BUFFER)
   const home = ((copies - 1) / 2) * count
   const { advance, centred, settled, step } = useLoopingCarousel(

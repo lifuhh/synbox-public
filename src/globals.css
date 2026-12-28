@@ -67,9 +67,12 @@
 }
 
 @theme {
+  /* Japanese in Apple's own Hiragino where the device has it: every kanji on screen would otherwise bring its slice of
+     the web font, about 1 MB on Home ahead of its pictures. Elsewhere, and for the lyrics, Noto Sans JP */
   --font-ui:
-    'Plus Jakarta Sans', 'Noto Sans JP', ui-sans-serif, system-ui, sans-serif,
-    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    'Plus Jakarta Sans', 'Hiragino Sans', 'Noto Sans JP', ui-sans-serif,
+    system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Noto Color Emoji';
   /* The offline reader: the phone's own plain sans for every script. System fonts are complete on the device,
      while the web fonts only have the slices a page has drawn before */
   --font-reader:
