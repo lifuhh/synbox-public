@@ -232,6 +232,38 @@ const measure = async (
     }
   })
 
+/** Longer than most of the controls' 300 ms slide, well inside the 1.8 s they stay up */
+const HOLD_MS = 250
+const TRIES = 4
+
+/**
+ * The layout with the controls shown, read twice HOLD_MS apart with the same boxes both times. Asking whether they
+ * move before and after one reading isn't enough: on a stalled machine a whole slide fits between the questions
+ * (2026-12-28: the rail read at 53.1px of 55)
+ */
+const measureAtRest = async (page: Page) => {
+  let why = ''
+  for (let attempt = 1; attempt <= TRIES; attempt += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each try brings the controls up again
+    await showControls(page)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one reading, then the other
+    const first = await measure(page)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the time between the readings
+    await page.waitForTimeout(HOLD_MS)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the second reading
+    const second = await measure(page)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- and nothing moves after it
+    why = await page.evaluate(controlsAtRest)
+    if (why === '') {
+      if (JSON.stringify(first.boxes) === JSON.stringify(second.boxes)) {
+        return second
+      }
+      why = 'two readings differ'
+    }
+  }
+  throw new Error(`the controls moved during every capture: ${why}`)
+}
+
 type Path = 'turned' | 'rotated'
 
 /** The full-screen player on a phone on its side, reached one way, in Fit or the default Zoom, controls shown,
@@ -268,13 +300,7 @@ const reach = async (
       await showControls(page)
       await press(page, 'Zoom to Fill')
     }
-    await showControls(page)
-    const m = await measure(page)
-    // A capture of controls on their way in or out compares half-drawn boxes (2026-11-12: the rail at 8px of 55)
-    const moved = await page.evaluate(controlsAtRest)
-    if (moved !== '') {
-      throw new Error(`the controls moved during the capture: ${moved}`)
-    }
+    const m = await measureAtRest(page)
     const png = await page.screenshot({ path: shot })
     return { ...m, bands: await bandColours(page, m.bands, png) }
   } finally {
