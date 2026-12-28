@@ -13,8 +13,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
-// The first test loads the whole app, over 5 s on a busy machine. Cut off there, it runs on into the tests after it
-vi.setConfig({ testTimeout: 30_000 })
+// Loading the app takes seconds on a busy machine, and a test cut off runs on into the ones after it
+const PATIENCE = 30_000
+vi.setConfig({ testTimeout: 2 * PATIENCE })
 
 const SONG = {
   author: 'YOASOBI',
@@ -104,7 +105,7 @@ const cleared = async (gone: string) => {
         expect(localStorage.getItem(gone)).toBe(null)
         expect(queryClient.isFetching()).toBe(0)
       },
-      { timeout: 4000 }
+      { timeout: PATIENCE }
     )
   })
   await settle()
@@ -133,6 +134,18 @@ const visit = async (session: unknown, answer: () => Response) => {
         { client: queryClient },
         createElement(DeletedAccount)
       )
+    )
+  })
+  // Who is signed in, answered; what that sets off starts within the settling
+  await act(async () => {
+    await vi.waitFor(
+      () => {
+        const queries = queryClient.getQueryCache().getAll()
+        expect(queries.some((query) => query.state.dataUpdateCount > 0)).toBe(
+          true
+        )
+      },
+      { timeout: PATIENCE }
     )
   })
   await settle()
