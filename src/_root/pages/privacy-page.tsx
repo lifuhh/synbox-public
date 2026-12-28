@@ -63,7 +63,7 @@ const SECTIONS: LegalSection[] = [
   {
     items: [
       'Song checks and feedback limits: a day. Usage: 90 days.',
-      'Your account, everything in it and the details kept with it: until you delete it or ask us to. A guest’s free song is kept so it counts once.',
+      'Your account, everything in it and the details kept with it: until you delete it or ask us to. Only a deleted account’s id is kept, a random code, so your devices can tell it is gone. A guest’s free song is kept so it counts once.',
       'Sign-in: until you sign out or it expires. Error reports: a limited time.',
     ],
     title: 'How Long',
@@ -79,7 +79,7 @@ const SECTIONS: LegalSection[] = [
         </Ext>
         .
       </>,
-      'To see, correct or delete your data, or to ask anything about it, use Contact Me (below) or email me@edwardhuang.dev. Deleting removes your account and everything tied to it. We aim to reply within 30 days.',
+      'To see, correct or delete your data, or to ask anything about it, use Contact Me (below) or email me@edwardhuang.dev. Deleting removes your account and everything tied to it. Each device where you used it clears what it kept the next time you open Synbox there online. We aim to reply within 30 days.',
     ],
     title: 'Your Choices',
   },
@@ -100,7 +100,7 @@ const SECTIONS: LegalSection[] = [
 ]
 
 const PrivacyPage = () => (
-  <LegalPage title='Privacy' updated='27 October 2026' sections={SECTIONS} />
+  <LegalPage title='Privacy' updated='27 December 2026' sections={SECTIONS} />
 )
 
 export default PrivacyPage

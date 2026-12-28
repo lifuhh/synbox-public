@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAtom } from 'jotai'
-import { atomWithStorage } from 'jotai/utils'
 import { useSyncExternalStore } from 'react'
 
 import { LANDSCAPE_LOCK_ATTR, pageTurned } from '@/lib/page-turn'
+import { atomWithStorage } from '@/lib/stored-atom'
 
 export const WIDE_ASPECT = 16 / 9
 

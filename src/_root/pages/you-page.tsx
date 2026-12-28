@@ -1,3 +1,4 @@
+import { useAtomValue } from 'jotai'
 import {
   ChevronRightIcon,
   CircleQuestionMarkIcon,
@@ -6,7 +7,6 @@ import {
   MessageSquareIcon,
   MicVocalIcon,
   UserIcon,
-  LogOutIcon,
   ShieldIcon,
 } from 'lucide-react'
 import { lazy, Suspense, useId, useState } from 'react'
@@ -14,6 +14,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { BenefitList } from '@/components/account/sign-in-sheet'
+import { SignOutLabel } from '@/components/account/sign-out-label'
 import {
   GENERATED_SONGS_PATH,
   useShowGenerated,
@@ -35,7 +36,7 @@ import {
   useAccount,
 } from '@/lib/auth'
 import { WRITE_HINTS } from '@/lib/feedback'
-import { signOut } from '@/lib/sign-out'
+import { signingOutAtom, signOut } from '@/lib/sign-out'
 import { useWhatsNew, whatsNewPath } from '@/lib/whats-new'
 
 // Their own chunks: loaded on the first press of Contact Me or Send Feedback
@@ -176,6 +177,21 @@ const AccountLines = ({
   )
 }
 
+const SignOutButton = () => {
+  const signingOut = useAtomValue(signingOutAtom)
+  return (
+    <Button
+      variant='outline'
+      gap='md'
+      aria-busy={signingOut || undefined}
+      onClick={() => {
+        void signOut()
+      }}>
+      <SignOutLabel />
+    </Button>
+  )
+}
+
 // The installed app's You tab: the account and the app's own pages. The songs are in the Library tab; the ones the
 // account generated have a row here too, since a listener looks for what is theirs under their name
 const YouPage = () => {
@@ -230,15 +246,7 @@ const YouPage = () => {
           </div>
           {seen.state === 'guest' && <BenefitList className='short:hidden' />}
           {signedIn ? (
-            <Button
-              variant='outline'
-              gap='md'
-              onClick={() => {
-                void signOut()
-              }}>
-              <LogOutIcon className='size-5' aria-hidden />
-              Sign Out
-            </Button>
+            <SignOutButton />
           ) : (
             <Button
               variant='solid'

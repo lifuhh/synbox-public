@@ -770,6 +770,14 @@ const send = (command: Command) => {
   shared.send(command)
 }
 
+// The songs of an account that was deleted or signed out leave the list, in every tab (forget-account.ts tells each);
+// the backend finishes one still going
+export const forgetGenerations = () => {
+  sent.length = 0
+  set({ ...withJobs([]), unread: [] })
+  stopStreams()
+}
+
 // Whether a start opens the panel by itself: never once the listener moved on (`stayed` false). A song started from
 // a link field is one deliberate song, so it opens it every time (`'always'`, the owner, 2026-10-26). One picked
 // from a list (`'first'`) opens it only as the first song in progress, or when pressed while already going: a song

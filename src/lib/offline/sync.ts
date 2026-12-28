@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { createStore, del, get, set, values } from 'idb-keyval'
+import { clear, createStore, del, get, set, values } from 'idb-keyval'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 
@@ -76,8 +76,7 @@ const isMySong = (value: unknown): value is MySong =>
   'generatedAt' in value &&
   typeof value.generatedAt === 'number'
 
-// The account's songs as of the last sync, so the list still knows them offline
-// On Sign Out: the next account's songs are its own
+// The next account's songs are its own
 export const forgetMySongs = () => {
   writeJson(MINE_KEY, [])
 }
@@ -349,6 +348,16 @@ const runOnce = (sync: () => Promise<void>) => {
       runOnce(next)
     }
   })()
+}
+
+// A deleted account's songs leave this device. A sync still on its way would write them back, so it is let end first
+export const forgetOfflineSongs = async () => {
+  queued = null
+  await running
+  await clear(songStore)
+  localStorage.removeItem(MINE_KEY)
+  localStorage.removeItem(SYNCED_AT_KEY)
+  setStatus({ failed: 0, kind: 'idle', syncedAt: null })
 }
 
 // A sync asked for by the offline page (on opening, or its Refresh button); bumps a counter the hook watches

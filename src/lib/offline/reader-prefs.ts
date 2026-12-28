@@ -1,9 +1,9 @@
 /* oxlint-disable promise/prefer-await-to-then -- zod's .catch() sets a schema's fallback value; it is not a promise */
 import { atom } from 'jotai'
-import { atomWithStorage } from 'jotai/utils'
 import { z } from 'zod'
 
 import { syncedStorage } from '@/lib/prefs/storage'
+import { atomWithStorage } from '@/lib/stored-atom'
 
 // Text Style: how lyrics look on a page (the watch page's Lyrics panel, the band under the video on an upright
 // phone, the reader). Separate from Lyrics Style, which styles the lyrics over the video: a page of text wants

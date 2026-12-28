@@ -10,6 +10,7 @@ import {
   useSignedInId,
 } from '@/lib/auth'
 import { forgetMySongs } from '@/lib/offline/sync'
+import { oneAtATime } from '@/lib/one-at-a-time'
 
 import type { Library, LibraryOp } from './model'
 import { applyOp, claimLibrary } from './model'
@@ -81,9 +82,6 @@ const sendOps = async (ops: LibraryOp[]) => {
 
 type Store = ReturnType<typeof useStore>
 
-let running = false
-let again = false
-
 // Sends the queued changes, then takes the account's library with any changes still queued applied on top.
 // Nothing is sent or taken until /api/me says the session is the library's own account: the queue outlives an expired
 // session, and the next one may be someone else's. Stops when the library changes hands meanwhile (Sign Out, or
@@ -122,24 +120,8 @@ const syncRound = async (store: Store) => {
   store.set(libraryAtom, library)
 }
 
-// One run at a time; a call during a run makes it go round once more. Also run by the Library page's refresh
-export const syncLibrary = async (store: Store) => {
-  if (running) {
-    again = true
-    return
-  }
-  running = true
-  try {
-    do {
-      again = false
-      // oxlint-disable-next-line eslint/no-await-in-loop -- each round is for the account as it is now
-      await syncRound(store)
-    } while (again)
-  } catch {
-    // Offline or the Worker is down: the queue keeps the changes for the next try
-  }
-  running = false
-}
+// Also run by the Library page's refresh and by Sign Out
+export const syncLibrary = oneAtATime(syncRound)
 
 // Keeps this device's library and the signed-in account's in step (model.ts › claimLibrary: what signing in does to
 // it). An expired session or a check that failed leaves it as it is; Sign Out empties it (sign-out.ts)

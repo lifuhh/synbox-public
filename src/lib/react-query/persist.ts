@@ -173,6 +173,14 @@ const restore = async (client: QueryClient, store: Store) => {
   }
 }
 
+// The last answer per query, also after the cache drops an unwatched query, so a song page left open doesn't lose
+// Home's lists
+const last = new Map<string, Saved>()
+// Which songs were opened leaves with a deleted account
+export const forgetLastData = () => {
+  last.clear()
+}
+
 // Keeps the allowlisted queries' last answers on this device and puts the stored ones back. Resolves once they
 // are in the cache (or there were none)
 export const persistQueries = async (client: QueryClient) => {
@@ -180,9 +188,6 @@ export const persistQueries = async (client: QueryClient) => {
   if (store === null) {
     return
   }
-  // The last answer per query, also after the cache drops an unwatched query, so a song page left open doesn't
-  // lose Home's lists
-  const last = new Map<string, Saved>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let dirty = false
   let failed = false

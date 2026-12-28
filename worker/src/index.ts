@@ -16,6 +16,7 @@ import {
 import type { ContactEnv } from './contact'
 import { deleteRow, parseRestore, restoreRows } from './deleted'
 import type { DeletedKind } from './deleted'
+import { isAccountDeleted } from './deleted-accounts'
 import { parseEvents, pruneEvents, readUsage, saveEvents } from './events'
 import {
   changeFeedback,
@@ -202,6 +203,17 @@ app.get('/api/me', async (c) => {
     timeZone,
     user: { email, id, image, name, role: role ?? 'user' },
   })
+})
+
+// A signed-out device asks whether the account whose things it still holds was deleted. The id comes in the body, so it
+// stays out of addresses and logs
+app.post('/api/me/deleted', async (c) => {
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null)
+  const id = body?.id
+  if (typeof id !== 'string') {
+    return c.json({ code: 'bad_request' }, 400)
+  }
+  return c.json({ deleted: await isAccountDeleted(c.env.DB, id) })
 })
 
 // The app reports the browser's time zone, so the account's day ends at its own midnight

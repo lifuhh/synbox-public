@@ -10,6 +10,7 @@ import {
   TextPageSkeleton,
 } from '@/components/shared/route-skeletons'
 import { Toaster } from '@/components/ui/toaster'
+import { DeletedAccount } from '@/lib/deleted-account'
 import { firstScreenIn } from '@/lib/first-screen'
 import { LibrarySync } from '@/lib/library/sync'
 import { readyPage } from '@/lib/nav/ready-page'
@@ -259,6 +260,7 @@ const App = () => {
       <AppNotices />
       <LibrarySync />
       <PrefsSync />
+      <DeletedAccount />
       {/* Keeps this device's offline lyrics in step with the user's songs, bookmarks and recent songs */}
       <OfflineSync />
       <Toaster />

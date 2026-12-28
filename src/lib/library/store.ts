@@ -1,7 +1,7 @@
 import { atom } from 'jotai'
-import { atomWithStorage } from 'jotai/utils'
 
 import type { ListSong, Playlist } from '@/lib/listening/model'
+import { atomWithStorage } from '@/lib/stored-atom'
 
 import type { HistoryItem, Library, LibraryOp } from './model'
 import { applyOp, queueOp } from './model'

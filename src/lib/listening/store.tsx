@@ -1,5 +1,5 @@
 import { atom, useAtomValue, useSetAtom, useStore } from 'jotai'
-import { atomWithStorage, createJSONStorage } from 'jotai/utils'
+import { createJSONStorage } from 'jotai/utils'
 import { useNavigate } from 'react-router'
 
 import { ToastAction } from '@/components/ui/toast'
@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/use-toast'
 import { currentVideoAtom } from '@/context/atoms'
 import { playlistsAtom, recordLibraryAtom } from '@/lib/library/store'
 import { syncedStorage } from '@/lib/prefs/storage'
+import { atomWithStorage } from '@/lib/stored-atom'
 
 import type { ListSong, PlayContext, Playlist } from './model'
 import {

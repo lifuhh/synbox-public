@@ -1,6 +1,5 @@
 import type { Getter, Setter, WritableAtom } from 'jotai'
 import { atom } from 'jotai'
-import { atomWithStorage } from 'jotai/utils'
 import { z } from 'zod'
 
 import type {
@@ -19,6 +18,7 @@ import {
 } from '@/lib/lyrics-style'
 import type { LyricsThemeId } from '@/lib/lyrics-themes'
 import { syncedStorage } from '@/lib/prefs/storage'
+import { atomWithStorage } from '@/lib/stored-atom'
 import type { CurrentPlayingInfo } from '@/types'
 
 // What the lyrics show, kept across visits and synced to the account like the style (src/lib/prefs)
