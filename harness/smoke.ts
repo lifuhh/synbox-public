@@ -1165,15 +1165,17 @@ const runFlow = async (
   }
 }
 
+const NETLIFY_SENDS_TOO = new Set(['Strict-Transport-Security', 'X-Robots-Tag'])
+
 /**
- * Exact, except HSTS, whose directives must all be there: Netlify sends its own on *.netlify.app (a deploy preview),
- * which adds `preload`
+ * Exact, except the two Netlify also sends itself on *.netlify.app (a deploy preview), whose directives must all be
+ * there: it adds `preload` to HSTS, and marks every preview noindex
  */
 const headerHolds = (name: string, want: string, got: string | null) => {
-  if (got === null || name !== 'Strict-Transport-Security') {
+  if (got === null || !NETLIFY_SENDS_TOO.has(name)) {
     return got === want
   }
-  const directives = new Set(got.split(';').map((d) => d.trim()))
+  const directives = new Set(got.split(/[;,]/u).map((d) => d.trim()))
   return want.split(';').every((d) => directives.has(d.trim()))
 }
 
