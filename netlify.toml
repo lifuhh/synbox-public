@@ -11,7 +11,8 @@ ignore = "bash scripts/netlify-ignore.sh"
 # service worker gets the same policy, and fetches fonts and account pictures itself (vite.config.ts ›
 # runtimeCaching), so those are in connect-src too. No eval: Zod runs jitless (vite.config.ts › ZOD_JITLESS). Styles allow
 # inline, for the <style> tags Radix's scroll lock adds. Nothing may frame the app. HSTS covers subdomains: the
-# zone's only names are synbox.io, www and api, all HTTPS (checked 2026-10-24)
+# zone's only names are synbox.io, www and api, all HTTPS (checked 2026-10-24).
+# X-Robots-Tag keeps the whole site out of search results. Link previews in chat apps don't read it
 [[headers]]
 for = "/*"
 [headers.values]
@@ -38,48 +39,6 @@ X-Frame-Options = "DENY"
 X-Content-Type-Options = "nosniff"
 Referrer-Policy = "strict-origin-when-cross-origin"
 Strict-Transport-Security = "max-age=31536000; includeSubDomains"
-
-# The pages without an address of their own (netlify/page-address.ts › pageAddress) stay out of search results, also for a
-# crawler that is served as a person is. A song's /versions page is left to the app and the function: a pattern for it that
-# matched too much would take every song out of the results
-[[headers]]
-for = "/admin"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/library"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/lyrics/*"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/playlists"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/playlists/*"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/search"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/whats-new"
-[headers.values]
-X-Robots-Tag = "noindex"
-
-[[headers]]
-for = "/you"
-[headers.values]
 X-Robots-Tag = "noindex"
 
 # A stale service worker would pin every visitor to an old deploy

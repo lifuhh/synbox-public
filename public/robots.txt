@@ -1,4 +1,3 @@
+# Crawlers may read the pages: the noindex they must see is in each page's headers (netlify.toml)
 User-agent: *
 Allow: /
-
-Sitemap: https://synbox.io/sitemap.xml
