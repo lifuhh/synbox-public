@@ -1,6 +1,7 @@
-// The security headers every page carries. netlify.toml's [[headers]] for "/*" sets them on files Netlify
-// serves itself; a URL an Edge Function answers gets none of those (Netlify docs, Custom headers ›
-// Limitations), so page-head.ts sets these on every page. security-headers.test.ts fails when the two differ.
+// The security headers every page carries, and the one that keeps the site out of search results.
+// netlify.toml's [[headers]] for "/*" sets them on files Netlify serves itself; a URL an Edge Function answers gets
+// none of those (Netlify docs, Custom headers › Limitations), so page-head.ts sets these on every page.
+// security-headers.test.ts fails when the two differ.
 // What each source in the policy is for is written beside the rule in netlify.toml.
 
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -23,6 +24,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
+  'X-Robots-Tag': 'noindex',
 }
 
 export const withSecurityHeaders = (response: Response) => {

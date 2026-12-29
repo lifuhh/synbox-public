@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs'
 
 import { expect, it } from 'vite-plus/test'
 
-import { pageAddress } from './page-address'
-
 const read = (file: string) =>
   readFileSync(new URL(`../${file}`, import.meta.url), 'utf-8')
 
@@ -37,32 +35,4 @@ it('the names in netlify.toml are found in what crawlers send, and not in what p
   ]
   expect(crawlers.filter((agent) => !named.test(agent))).toEqual([])
   expect(people.filter((agent) => named.test(agent))).toEqual([])
-})
-
-it('every page of the app without an address is noindex in netlify.toml, and no page with one', () => {
-  const hidden = [
-    ...toml.matchAll(
-      /for = "(?<path>[^"]+)"\n\[headers\.values\]\nX-Robots-Tag = "noindex"/gu
-    ),
-  ].map((match) => match.groups?.path ?? '')
-  const routes = [
-    ...read('src/app.tsx').matchAll(/path='(?<path>\/[^']*)'/gu),
-  ].map((match) => match.groups?.path ?? '')
-  // Development only, redirects, and the page netlify.toml says it leaves out
-  const left = new Set([
-    '/lab/stage',
-    '/lyrics',
-    '/offline',
-    '/offline/:videoId',
-    '/v/:videoId/versions',
-  ])
-  const personal = routes.filter(
-    (route) =>
-      !left.has(route) &&
-      pageAddress(route.replace(':videoId', 'gcgKUcJKxls')) === null
-  )
-  expect(personal.length).toBeGreaterThan(5)
-  expect(hidden.toSorted()).toEqual(
-    personal.map((route) => route.replace(/:\w+$/u, '*')).toSorted()
-  )
 })
