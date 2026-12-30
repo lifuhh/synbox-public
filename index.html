@@ -7,17 +7,17 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark" />
     <!-- The top edge of a page: the glow over the page colour (Android paints the status bar with it) -->
-    <meta name="theme-color" content="#0e0c0c" />
+    <meta name="theme-color" content="#141112" />
     <meta
       name="description"
       content="Japanese karaoke for any YouTube video, with AI-transcribed, synced lyrics, furigana, romaji and translations." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Synbox" />
-    <!-- The app draws under the status bar and pads itself by the safe-area insets -->
-    <meta
-      name="apple-mobile-web-app-status-bar-style"
-      content="black-translucent" />
+    <!-- No apple-mobile-web-app-status-bar-style: with black-translucent the installed app runs under the clock, and
+         iOS 26 and 27 then blur its top, to about 40pt below the status bar, whatever the page does (WebKit bugs
+         301994, 317153). Without it the app starts below the status bar, which takes #status-fill's colour. iOS reads
+         this when the icon is added -->
     <link
       rel="icon"
       type="image/png"
@@ -121,10 +121,29 @@
       }
     </script>
     <!-- The page's colour from the first paint, before the stylesheet arrives (globals.css › --graphite-1), so a slow
-         first load is the app's dark page, never a white one -->
+         first load is the app's dark page, never a white one. In a layer of its own, the first one named, so the
+         stylesheet's own rules win over it (the player is black) -->
     <style>
-      html {
-        background: oklch(0.155 0.004 350);
+      @layer first-paint {
+        html {
+          background: oklch(0.155 0.004 350);
+        }
+      }
+      /* The colour iOS 26 and 27 give the status bar over the installed app: that of the fixed box, over 10px tall and
+         as wide as the page, they find at its top. Without one they blur the page there instead. Clipped to text it
+         hasn't got, it paints nothing itself. The colour is the page's at its top edge, glow included, the same as
+         theme-color's; hooks/use-theme-color.ts changes both together */
+      #status-fill {
+        position: fixed;
+        top: 0;
+        right: 0;
+        left: 0;
+        z-index: 2147483647;
+        height: 11px;
+        background-color: #141112;
+        -webkit-background-clip: text;
+        background-clip: text;
+        pointer-events: none;
       }
       /* What Synbox is, for a reader that runs no script (Google's app verification, crawlers): in the HTML from the
          first byte, but shown only after 2.5s, by when React has long replaced it, so a visitor never sees it flash.
@@ -165,6 +184,7 @@
     </style>
   </head>
   <body>
+    <div id="status-fill" aria-hidden="true"></div>
     <div id="root">
       <main id="static-home">
         <h1>Synbox</h1>

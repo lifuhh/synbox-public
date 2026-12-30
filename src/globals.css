@@ -2246,7 +2246,6 @@ html[data-installed] *::-webkit-scrollbar {
   @media (orientation: portrait) and (max-width: 999px) {
     html[data-installed][data-watch]:not([data-landscape-lock]) {
       --topbar-h: var(--safe-top);
-      --topbar-shown-h: var(--topbar-h);
       --topbar-freed: 3.5rem;
 
       & [data-topbar] {
@@ -2462,7 +2461,6 @@ html[data-installed] *::-webkit-scrollbar {
       --safe-right: var(--turned-side);
       --safe-bottom: env(safe-area-inset-left, 0px);
       --topbar-h: var(--safe-top);
-      --topbar-shown-h: var(--topbar-h);
       --safe-top: env(safe-area-inset-right, 0px);
       --app-h: 100vw;
       --stage-chrome-h: var(--stage-controls-h, 5rem);
@@ -2479,7 +2477,7 @@ html[data-installed] *::-webkit-scrollbar {
       position: absolute;
       top: 0;
       left: 0;
-      width: var(--screen-h);
+      width: var(--turned-w, var(--screen-h));
       height: 100vw;
       transform-origin: 0 0;
       transform: translateX(100vw) rotate(90deg);
@@ -2493,7 +2491,7 @@ html[data-installed] *::-webkit-scrollbar {
     }
 
     html[data-landscape-lock][data-landscape-flip] body {
-      transform: translateY(var(--screen-h)) rotate(-90deg);
+      transform: rotate(-90deg) translateX(-100%);
     }
 
     html[data-landscape-lock] [data-topbar] {
@@ -2509,7 +2507,6 @@ html[data-installed] *::-webkit-scrollbar {
   @media (orientation: landscape) and (max-height: 500px) {
     html:has([data-player-stage]):not([data-watch]) {
       --topbar-h: var(--safe-top);
-      --topbar-shown-h: var(--topbar-h);
       --controls-bottom-min: 1.25rem;
 
       & [data-topbar] {
@@ -2663,6 +2660,10 @@ html[data-installed] *::-webkit-scrollbar {
     @supports (-webkit-touch-callout: none) {
       :root {
         --screen-h: min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px)));
+        /* An app that starts below the status bar (index.html) leaves the same length free at the home indicator's
+           end, so the turned page sits centred on the screen, as when iOS rotates it. The whole screen in an app
+           installed while it still ran under the status bar */
+        --turned-w: calc(2 * var(--screen-h) - 100lvh);
       }
 
       html,
