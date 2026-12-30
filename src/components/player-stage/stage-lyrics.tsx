@@ -608,15 +608,13 @@ const fitSong = (
     return true
   }
   const measure = () => {
-    if (
-      !(
-        block &&
-        layer &&
-        area &&
-        lift instanceof HTMLElement &&
-        spacer instanceof HTMLElement
-      )
-    ) {
+    if (!(
+      block &&
+      layer &&
+      area &&
+      lift instanceof HTMLElement &&
+      spacer instanceof HTMLElement
+    )) {
       return
     }
     clearTimeout(idle)

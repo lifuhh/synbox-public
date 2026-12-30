@@ -11,7 +11,9 @@ export const fisherYates = <T>(items: readonly T[], random: Random): T[] => {
   const out = [...items]
   for (let i = out.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1))
-    ;[out[i], out[j]] = [out[j], out[i]]
+    const held = out[i]
+    out[i] = out[j]
+    out[j] = held
   }
   return out
 }
