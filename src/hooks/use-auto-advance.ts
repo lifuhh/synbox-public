@@ -48,12 +48,10 @@ export const useAutoAdvance = (
         }
       }
       const onFocusOut = (event: FocusEvent) => {
-        if (
-          !(
-            event.relatedTarget instanceof Node &&
-            el.contains(event.relatedTarget)
-          )
-        ) {
+        if (!(
+          event.relatedTarget instanceof Node &&
+          el.contains(event.relatedTarget)
+        )) {
           hold('focus', false)
         }
       }

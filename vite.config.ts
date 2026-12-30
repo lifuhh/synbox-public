@@ -410,7 +410,6 @@ export default defineConfig({
           }
         },
         order: 'post',
-        sequential: true,
       },
       configResolved(config) {
         outDir = path.resolve(config.root, config.build.outDir)
