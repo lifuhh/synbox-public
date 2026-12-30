@@ -1,5 +1,14 @@
 [
   {
+    "id": "sharper-on-iphone",
+    "date": null,
+    "title": "Sharper on iPhone",
+    "items": [
+      "The top of the installed iPhone app is no longer blurred. To get it, remove Synbox from your Home Screen and add it again",
+      "Bug fixes and performance improvements"
+    ]
+  },
+  {
     "id": "fresh-songs-on-home",
     "date": "2026-12-28",
     "title": "Fresh Songs on Home",
