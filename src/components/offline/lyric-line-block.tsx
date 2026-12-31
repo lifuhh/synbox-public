@@ -183,6 +183,9 @@ export const LyricLineBlock = ({
       )}
       {prefs.translation && translation !== '' && (
         <p
+          // A new text is a new element: a page the browser translated no longer holds the old one's text nodes
+          // (lib/translated-page.ts)
+          key={translation}
           lang={prefs.language}
           className={cn(
             prefs.language === 'zh' ? 'font-reader-zh' : 'font-reader',

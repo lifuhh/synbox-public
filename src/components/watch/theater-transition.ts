@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom'
 
 import { placeEngineNow } from '@/components/player-stage/video-layer'
 import { reducedMotion } from '@/lib/reduced-motion'
+import { startTransitionOf } from '@/lib/view-transition'
 
 // Theater Mode in and out on the wide watch page, as one view transition: the browser snapshots each moving part of
 // the page, the layout changes once (no layout per frame, the YouTube iframe resized in place, never rebuilt), and
@@ -257,7 +258,7 @@ export const transitionTheater = (update: () => void) => {
   if (reducedMotion()) {
     // The page as a whole cross-fades: nothing moves
     root.dataset.theaterMove = 'fade'
-    const transition = document.startViewTransition(() => {
+    const transition = startTransitionOf(() => {
       flushSync(update)
       placeEngineNow()
     })
