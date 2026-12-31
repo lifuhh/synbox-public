@@ -11,6 +11,7 @@ import type { Location } from 'react-router'
 import { pageScroller } from '@/lib/page-scroller'
 import { isInstalledPhone, openOnNewVersion } from '@/lib/pwa'
 import { reducedMotion } from '@/lib/reduced-motion'
+import { startTransitionOf } from '@/lib/view-transition'
 
 import { addressForLoad, openedByTab, rememberTab, tabOf } from './page-tab'
 import { rememberScroll, restoreScroll, tabPlace } from './scroll-memory'
@@ -108,7 +109,7 @@ const moveTo = (
 ) => {
   const root = document.documentElement
   root.dataset.nav = kind
-  const transition = document.startViewTransition(() => {
+  const transition = startTransitionOf(() => {
     flushSync(commit)
   })
   running = transition

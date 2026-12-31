@@ -1,5 +1,11 @@
 [
   {
+    "id": "steadier-pages",
+    "date": null,
+    "title": "Steadier Pages",
+    "items": ["Bug fixes and performance improvements"]
+  },
+  {
     "id": "sharper-on-iphone",
     "date": "2026-12-30",
     "title": "Sharper on iPhone",

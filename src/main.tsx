@@ -11,9 +11,11 @@ import { trackInputModality } from './lib/input-modality'
 import AppRouter from './lib/nav/app-router'
 import { lastDataRestored } from './lib/react-query/query-client'
 import { QueryProvider } from './lib/react-query/query-provider'
+import { surviveTranslation } from './lib/translated-page'
 import { trackAppOpenLater } from './lib/usage-later'
 import { trackZoom } from './lib/zoom'
 
+surviveTranslation()
 trackInputModality()
 trackZoom()
 

@@ -11,6 +11,22 @@ export type LayoutTransition =
   | 'flip'
   | 'zoom'
 
+// Starts a view transition; `update` changes the page before it returns. The browser drops one it can't draw (the window
+// changed size as a phone's keyboard closed, a newer one began): `ready` rejects, though the new layout is in place and
+// `finished` still settles. A change that itself failed rejects `finished` too, so that is still reported
+export const startTransitionOf = (update: () => void): ViewTransition => {
+  const transition = document.startViewTransition(update)
+  const dropped = async () => {
+    try {
+      await transition.ready
+    } catch {
+      // The change shows without its animation
+    }
+  }
+  void dropped()
+  return transition
+}
+
 // Runs `update` (a React state change) inside a view transition: the browser snapshots the page, React renders
 // the new layout at once, and the two animate between. Without view transitions (before iOS 18) or with reduced
 // motion asked for, the change is instant as before
@@ -29,7 +45,7 @@ export const transitionLayout = (
   root.dataset.transition = kind
   // A quarter turn swaps the page's width and height: the turning snapshot shrinks by their ratio to stay on screen
   root.style.setProperty('--turn-scale', String(innerWidth / innerHeight))
-  const transition = document.startViewTransition(() => {
+  const transition = startTransitionOf(() => {
     flushSync(update)
   })
   const settle = async () => {
