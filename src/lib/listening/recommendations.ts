@@ -61,7 +61,9 @@ export const useRecommendations = (videoId: string) => {
     return {
       current,
       facets,
-      loading: similar.isLoading && library.length === 0,
+      // Still asking for the tags of a song the library has: the chips over the list come with the answer
+      filtersComing:
+        similar.isLoading && library.some((song) => song.videoId === videoId),
       songs,
     }
   }, [similar.data, similar.isLoading, library, videoId])
@@ -76,7 +78,7 @@ const nextFilterAtom = atom<{ videoId: string; filter: NextFilter } | null>(
 // The list beside the video as the listener filtered it. Autoplay reads the same list, so the song at its top
 // is the one that plays next. The artist's chip lists their library songs too, not only those recommended
 export const useNextList = (videoId: string) => {
-  const { current, facets, loading, songs } = useRecommendations(videoId)
+  const { current, facets, filtersComing, songs } = useRecommendations(videoId)
   const { songs: byArtist } = useArtistSongs(videoId)
   const video = useAtomValue(songAtHandAtom)
   const [chosen, setChosen] = useAtom(nextFilterAtom)
@@ -106,7 +108,7 @@ export const useNextList = (videoId: string) => {
     all: songs,
     filter,
     filters,
-    loading,
+    filtersComing,
     setFilter: (next: NextFilter) => {
       setChosen({ filter: next, videoId })
     },

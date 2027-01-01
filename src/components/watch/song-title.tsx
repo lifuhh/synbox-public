@@ -55,7 +55,8 @@ const Title = ({ title, className }: { title: string; className: string }) => {
     </span>
   )
   return (
-    <h1 ref={heading} className={cn('text-foreground', className)}>
+    // A line high from the start: the title can arrive after the page, and would push down everything under it
+    <h1 ref={heading} className={cn('min-h-[1lh] text-foreground', className)}>
       {cut ? (
         <button
           type='button'

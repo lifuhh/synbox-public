@@ -104,7 +104,8 @@ export const UpNext = ({
   const queue = useAtomValue(queueAtom)
   const [autoplay, setAutoplay] = useAtom(autoplayAtom)
   const { clearQueue, moveInQueue } = useListening()
-  const { filter, filters, setFilter, songs } = useNextList(videoId)
+  const { filter, filters, filtersComing, setFilter, songs } =
+    useNextList(videoId)
   const edges = useScrollEdges()
   // The chips fade at the edge with more past it, and a mouse wheel over them scrolls them sideways
   const chipsRef = useCallback(
@@ -210,6 +211,11 @@ export const UpNext = ({
             })}
           </div>
         </fieldset>
+      )}
+
+      {/* The chips' place while they load (their 32px, and 12px around), so the songs under them stay put */}
+      {filters.length <= 1 && filtersComing && (
+        <div aria-hidden className='h-11' />
       )}
 
       {suggestions.length > 0 && (
