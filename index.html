@@ -90,6 +90,15 @@
       media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
       href="/launch/launch-750x1334-4d45a47c.png" />
     <!-- launch-images:end -->
+    <!-- The interface's Latin font, from the site itself (public/fonts/) and ahead of the app. Asked for only once text was
+         laid out, it came after the first paint, and lines that had wrapped in the device's own font pulled the page
+         up. Its @font-face is in the style below -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/plus-jakarta-sans-latin-cd8db90c.woff2"
+      crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- Lyrics and karaoke timing come from the Worker (src/lib/lyrics-api.ts), without cookies: a warm connection takes
@@ -124,6 +133,20 @@
          first load is the app's dark page, never a white one. In a layer of its own, the first one named, so the
          stylesheet's own rules win over it (the player is black) -->
     <style>
+      /* The file preloaded above, Google's own. Google's stylesheet names a Latin file too, and has the family's other
+         letters (Vietnamese, Latin Extended): this rule comes after it, so this file is used and that one never asked
+         for */
+      @font-face {
+        font-family: 'Plus Jakarta Sans';
+        font-weight: 400 800;
+        font-display: swap;
+        src: url('/fonts/plus-jakarta-sans-latin-cd8db90c.woff2')
+          format('woff2');
+        unicode-range:
+          U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+          U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+          U+2212, U+2215, U+FEFF, U+FFFD;
+      }
       @layer first-paint {
         html {
           background: oklch(0.155 0.004 350);

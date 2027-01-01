@@ -65,6 +65,12 @@ for = "/launch/*"
 [headers.values]
 Cache-Control = "public, max-age=31536000, immutable"
 
+# The interface's font: each name carries its content hash (index.html)
+[[headers]]
+for = "/fonts/*.woff2"
+[headers.values]
+Cache-Control = "public, max-age=31536000, immutable"
+
 # Vite's bundles have content hashes in their names; public/assets/ (icons) does not, so only these
 [[headers]]
 for = "/assets/*.js"
