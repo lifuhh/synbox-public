@@ -22,6 +22,7 @@ import { controlShadeAudit } from './probes/control-shade'
 import { DOCK_NAV_FINDINGS, dockNavAudit } from './probes/dock-nav'
 import { sizeDragAudit } from './probes/drag-perf'
 import type { DragCase } from './probes/drag-perf'
+import { firstLoadAudit } from './probes/first-load'
 import { firstPicturesAudit } from './probes/first-pictures'
 import { homeVisit } from './probes/home'
 import { homeListsAudit } from './probes/home-lists'
@@ -781,6 +782,18 @@ export const SUITE: Benchmark[] = [
     surface: view.surface,
     title: `Home’s pictures on a first visit on ${view.name}: openings of the Recommendations row on a song whose picture is not the one marked to come first, pictures of the row asked for ahead of it, and turns that leave it on another song`,
   })),
+  {
+    // A first visit on slow 4G with the web fonts and the similar songs late (probes/first-load.ts): pages that move
+    // once they have been drawn. Desktop Chromium, as WebKit reports no layout shifts
+    id: 'first-load-web',
+    metrics: [count('pagesMoved')],
+    run: firstLoadAudit(WEB.surface),
+    runs: 1,
+    scope: probe('first-load', ['/', '/privacy', '/whats-new', PLAYER]),
+    surface: WEB.surface,
+    title:
+      'A first visit on slow 4G with the fonts and the similar songs late: pages (Home, Privacy, What’s New, a song) that move once they have been drawn',
+  },
   {
     // Home's Recommendations row moving on by itself, every frame: each advance one motion of one slide, ending
     // centred, after load and after coming back to Home (probes/carousel-advance.ts)
