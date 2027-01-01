@@ -337,7 +337,9 @@
   );
   --spacing-controls-left: max(1rem, var(--safe-left));
   --spacing-controls-right: max(1rem, var(--safe-right));
-  --spacing-controls-rail: calc(var(--safe-left) + 3.5rem);
+  --spacing-controls-rail: calc(
+    max(var(--safe-left), var(--safe-right)) + 3.5rem
+  );
   --spacing-cqw: 1cqw;
   --spacing-cqh: 1cqh;
 
@@ -943,10 +945,8 @@
    16) */
 @utility lyric-stagger-area {
   --stagger-area-top: 50%;
-  --stagger-area-side: calc(
-    max(var(--safe-left), var(--safe-right)) + 1rem -
-      var(--spacing-controls-rail)
-  );
+  /* 1rem past the larger side's safe area, from the rail's 3.5rem past it */
+  --stagger-area-side: -2.5rem;
   top: var(--stagger-area-top);
 
   @variant short {
@@ -2664,6 +2664,19 @@ html[data-installed] *::-webkit-scrollbar {
            end, so the turned page sits centred on the screen, as when iOS rotates it. The whole screen in an app
            installed while it still ran under the status bar */
         --turned-w: calc(2 * var(--screen-h) - 100lvh);
+      }
+
+      /* In Fill the turned page runs on to the screen's end: centred, a 16:9 video grew only 5% from Fit. The length
+         Fit leaves free there is the controls' inset. The status bar's end stays iOS's own */
+      html[data-landscape-lock]:has([data-fit='zoom']) {
+        --turned-w: var(--screen-h);
+        --turned-end: max(var(--turned-side), 100lvh - var(--screen-h));
+        --safe-right: var(--turned-end);
+
+        &[data-landscape-flip] {
+          --safe-left: var(--turned-end);
+          --safe-right: var(--turned-side);
+        }
       }
 
       html,
